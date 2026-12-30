@@ -1,0 +1,18 @@
+{
+  "name": "secure-obsidian-mcp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/cli.js",
+    "setup": "node scripts/setup.js",
+    "start:local": "node src/cli.js --local",
+    "revoke": "node scripts/revoke.js",
+    "doctor": "node scripts/doctor.js",
+    "test": "node --test test/*.test.js",
+    "check": "node scripts/check.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

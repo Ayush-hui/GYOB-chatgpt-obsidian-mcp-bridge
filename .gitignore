@@ -1,0 +1,10 @@
+node_modules/
+.env
+*.log
+.DS_Store
+.bridge-data/
+data/
+test-vault/
+*.tmp
+admin.token
+auth-state.json

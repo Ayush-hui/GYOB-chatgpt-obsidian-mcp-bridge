@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 61 61" width="61" height="61" role="img" aria-label="Obsidian Bridge logo">
+  <defs>
+    <clipPath id="mark-clip">
+      <rect width="61" height="61" rx="15"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#mark-clip)">
+    <rect x="0" y="0" width="30.5" height="30.5" fill="#FFA43D"/>
+    <rect x="30.5" y="0" width="30.5" height="30.5" fill="#F75858"/>
+    <rect x="0" y="30.5" width="30.5" height="30.5" fill="#FFD400"/>
+    <rect x="30.5" y="30.5" width="30.5" height="30.5" fill="#FF8082"/>
+    <g fill="none" stroke="#3B1A05" stroke-opacity="0.22" stroke-width="0.8">
+      <path d="M30.5 0V61"/>
+      <path d="M0 30.5H61"/>
+    </g>
+    <circle cx="29.5" cy="15" r="7.5" fill="#F75858"/>
+    <circle cx="45.5" cy="29" r="7" fill="#FF8082"/>
+    <circle cx="14.5" cy="31.8" r="7" fill="#FFA43D"/>
+    <circle cx="31.7" cy="45.5" r="7.25" fill="#FFC93C"/>
+  </g>
+</svg>

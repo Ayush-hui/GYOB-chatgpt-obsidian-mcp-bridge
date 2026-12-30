@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="28" viewBox="0 0 144 28" role="img" aria-label="Zero dependencies">
+  <rect x="0.5" y="0.5" width="143" height="27" rx="13.5" fill="#141416" stroke="#2E2E32"/>
+  <circle cx="15" cy="14" r="4" fill="#F75858"/>
+  <text x="26" y="18.3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#F3F3F3">Zero dependencies</text>
+</svg>
