@@ -130,6 +130,10 @@ test('study over authenticated MCP: isolated chats, restart, retry, personal edi
   await restart()
   assert.equal((await call(args)).replayed, true)
   assert.equal((await call({})).stage, 2)
+  await assert.rejects(
+    call(save(solve, { ...second, formulas: [{ ...second.formulas[0], reading: second.formulas[0].latex }] })),
+    /in words/,
+  )
   const practice = await call(save(solve, second))
   const q = await vault.read(practice.path, true)
   assert.match(q.content, /screenshot\n\n!\[image\]\(data:image\/png/)
@@ -265,13 +269,15 @@ E. A should be a 3 × 2 matrix.`
   const request = {
     subject: 'Maths 2',
     title: 'Matrix equation',
+    weeks: [1, 2],
     number: '3',
-    question,
+    question: question.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '\\[' + math + '\\]'),
     has_screenshot: true,
     attachment: { download_url: 'http://127.0.0.1:8765/private', file_id: 'image-3' },
   }
   const s = await call(request)
   assert.match(s.image, /Missing/)
+  assert.match(s.question, /\$\$\nB=\\begin/)
   assert.equal(s.syllabus_pages.length, 2)
   assert.match(s.syllabus_pages[1].content, /contradictions/)
   assert.equal(s.other_topics[0].id, 'W10.01')
@@ -454,4 +460,49 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   await call(args, 'chat', 'image')
   assert.equal(downloads, 3)
   assert.equal((await vault.inventory()).entries.filter(e => e.type === 'attachment').length, 0)
+})
+
+test('course aliases, later weeks and a formula-free proof survive resume', async (t) => {
+  const { vault, call } = await fixture(t)
+  for (const week of [1, 7, 11]) {
+    await vault.create('Stats/Weekly Syllabus/Week ' + week + '.md', '| W' + week + '.01 | Topic ' + week + ' |')
+  }
+  const s = await call({ ...startArgs, subject: 'Stats 2' })
+  assert.equal(s.subject, 'Stats')
+  assert.deepEqual(s.syllabus_pages, [])
+  assert.equal(s.syllabus.at(-1).id, 'W11.01')
+  const selected = await call({ study_id: s.study_id, weeks: [11] })
+  assert.equal(selected.ticket, s.ticket)
+  assert.equal(selected.syllabus_pages.length, 1)
+  assert.equal(selected.syllabus[0].id, 'W11.01')
+  assert.ok(selected.other_topics.some((x) => x.id === 'W3.01'))
+  await vault.create('Logic/Syllabus.md', '| W7.01 | Proof |\n| W9.01 | Counterexamples |')
+  const q = await call({
+    subject: 'Logic', weeks: [9], title: 'Universal claims', question: String.raw`Are all odd integers \(n>1\) prime?`,
+  }, 'proof')
+  assert.deepEqual(q.syllabus.map((x) => x.id), ['W9.01'])
+  assert.doesNotMatch(q.syllabus_pages[0].content, /W7/)
+  assert.match(q.question, /\$n>1\$/)
+  const idea = {
+    name: 'Counterexamples', meaning: 'One failure disproves a universal claim.',
+    rule: 'Check the premise and show the conclusion fails.', clues: 'All', memory: 'One exception is enough.',
+    example: String.raw`All primes are odd fails because \(2\) is prime and even.`,
+    example2: 'All rectangles are squares fails for a rectangle measuring two by three.',
+  }
+  const facts = { given: 'Odd integers', asked: 'Must they be prime?', clues: 'All', why: idea.rule }
+  await assert.rejects(call(save(q, { ...facts, concepts: [{ ...idea, example2: idea.example.toUpperCase() }] }), 'proof'), /different worked/)
+  await call(save(q, { ...facts, concepts: [idea], basics: first.basics, action: 'draft' }), 'proof')
+  await call(save(q, { basics: [], action: 'draft' }), 'proof')
+  const resumed = await call({ study_id: q.study_id }, 'proof')
+  assert.deepEqual(resumed.draft.basics, [])
+  assert.match(resumed.draft.concepts[0].example, /\$2\$/)
+  const solve = await call(save(q, {}), 'proof')
+  const result = await call(save(solve, {
+    steps: ['Nine is odd.', 'Three times three is nine, so nine has a proper factor.'],
+    answer: 'No.', check: 'Nine satisfies the premise and fails the conclusion.',
+    memory: idea.memory, shortcut: 'Look for a small exception.', mistakes: 'One success cannot prove all.',
+    patterns: [{ name: 'Disprove all', recognition: 'A claim covers every case.', method: idea.rule,
+      variation: 'Is every multiple of three also even?', variant: 'Is every rectangle also a square?' }],
+  }), 'proof')
+  assert.match((await vault.read(result.path)).content, /proper factor/)
 })

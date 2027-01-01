@@ -122,7 +122,7 @@ Refresh GYOB in ChatGPT after updating the bridge. Look for `study_context` and 
 
 > GYOB, help me study Statistics. Quiz 1, 2025, question 4. Find the mean of 4, 6 and 8.
 
-Paste your question or screenshot. Include the paper, year and question number if you know them. **Maths 2** opens **Mathematics** and starts with Weeks 1 and 2. Name other weeks when needed.
+Paste your question or screenshot. Include the paper, year and question number if you know them. **Maths 2** opens **Mathematics**. **Stats 2** opens **Statistics**. GYOB checks your syllabus across weeks. You can also name a week. For a shared question, include the setup and tell GYOB which part to teach.
 
 | Stage | In chat | When you say **Done** |
 | --- | --- | --- |

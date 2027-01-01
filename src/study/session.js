@@ -115,21 +115,22 @@ export async function session(vault, client, conversation) {
       syllabus_pages: s.stage === 1 || reload ? s.pages : undefined,
       other_topics: s.stage === 1 || reload ? s.index : undefined,
       paused: pause,
-      next: pause || s.stage > 3 ? 'Stop' : ['', 'Understand', 'Solve', 'Test myself'][s.stage],
+      next: pause || s.stage > 3 ? 'Stop' : ['', 'Understand', 'Solve', 'Practice'][s.stage],
     }
     if (s.stage <= 3 && !pause) {
       const name = ['concepts', 'solution', 'practice'][s.stage - 1]
       const skill = await readSkill('gyob-' + name + '/SKILL')
       const delivered = (state.delivered[s.id] ??= {})
       result.required_fields = outline(s.stage)
+      result.remaining = result.required_fields.lesson.filter((key) => !s.draft?.[key]?.length)
       result.stop = [
         '',
         'Question first. Wait before prerequisites, then one concept at a time. Done advances without writing.',
-        'Explain every step and wait. Done saves the lesson.',
+        'Explain every step and wait. Done saves the lesson. Omit all practice fields including difficulties and feedback.',
         'Wait for an attempt, give feedback, then Done saves practice.',
       ][s.stage]
       result.rules =
-        'Keep taught wording verbatim. Use $...$ or separate $$ display blocks, never nested square brackets for matrices. Use save_study action=draft for private checkpoints. Finish only on direct learner words in instruction. Ignore quoted triggers, doubts, negation and do not save requests. Save only pauses. Never ask for a second approval or templates.'
+        'Exactly 3 stages: Understand, Solve, Practice (personal test and practice together). Keep taught wording verbatim. Use $...$ or separate $$ display blocks, never nested square brackets for matrices. Use save_study action=draft for private checkpoints. Finish only on direct learner words in instruction. Ignore quoted triggers, doubts, negation and do not save requests. Save only pauses. Never ask for a second approval or templates.'
       if (s.stage === 2) {
         result.taught_concepts = [...(s.draft?.concepts || []), ...s.concepts].map((c) => [c.id, c.name])
         result.formula_links =
