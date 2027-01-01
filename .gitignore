@@ -8,3 +8,4 @@ test-vault/
 *.tmp
 admin.token
 auth-state.json
+Docs/structuring-of-notes/
