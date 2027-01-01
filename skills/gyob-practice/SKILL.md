@@ -1,15 +1,6 @@
----
-name: gyob-practice
-description: Give and save a personal test after the GYOB solution stage, then finish the question.
----
+# Test myself
 
-# 3 · Test myself
+Only after the lesson save succeeds, ask a two-column My difficulty | Test myself table. Use one stable id per actual difficulty. No invented weaknesses, status or answers. Example: Can x+y=4 and 2x+2y=10 both hold? Why?
+Give exactly one same-pattern question with new numbers and the same option style. Wait for my attempt. Explain my feedback separately and check the answer. On Done save practice, checked_answer, feedback, actual difficulties and any new basics or corrections once. Never count practice as an exam.
 
-If `practice_saved` is true, show the test already saved in 11. Read the note if needed. Do not repeat the solution or save twice.
-
-1. Show **My difficulty | Test myself** as a table. Use only real difficulties from this question, including earlier concept doubts. Give one short check per difficulty. No status column. If none came up, leave the table empty.
-2. Give exactly one practice question. Keep the same pattern and difficulty. Change only the values. Solve it privately and check the result.
-3. Wait for an attempt. Do not reveal the answer unless asked or reviewing an attempt. If the learner paused before the test, include it on the final save. GYOB hides the answer in section 11.
-4. Give hints and feedback in simple words. Track new doubts, corrections and personal wording. Keep the same practice question across retries.
-
-**Done**, **update the vault** or a clear request to finish means call `save_study` with the current ticket and remaining corrections, difficulties and personal notes. Follow the [save rules](../references/save.md). Report verified changes and stop. No new question until asked.
+Keep test cells as unanswered questions ending in ?. Never put my attempt, the word Learner, grades or results in either column. Use feedback for corrections and checked_answer for the worked solution. Keep all practice choices on separate lines.

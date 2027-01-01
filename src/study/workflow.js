@@ -1,7 +1,7 @@
 import { validateImageBuffer, decodeBase64Image } from '../inbox.js'
 import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
-import { sha256Hex } from '../config.js'
+import { MAX_IMAGE_BYTES, sha256Hex } from '../config.js'
 import { session, normalize } from './session.js'
 import { templates, concept, question, indexEntry, stem, link } from './templates.js'
 import { studyTools, validate, checkStage } from './validation.js'
@@ -32,14 +32,19 @@ async function inventory(vault, folder = '') {
   return entries
 }
 
+const pageCache = new Map()
+
 async function begin(vault, store, a) {
   if (!a.question) return store.find(a.study_id)
   if (a.study_id || !a.title) throw new Error('Start with a short title and no study_id')
   const all = await inventory(vault)
   const folders = all.filter((e) => e.type === 'folder').map((e) => e.path)
   const subjects = folders.filter((f) => /\/(?:weekly )?syllabus$/i.test(f)).map(posix.dirname)
+  if (/^math(?:s|ematics)?\s*(?:2|ii)$/i.test(a.subject) && !folders.some((f) => same(f, a.subject)))
+    a.subject = 'Mathematics'
   const subject = a.subject
-    ? folders.find((f) => same(f, a.subject)) || one(folders.filter((f) => same(posix.basename(f), a.subject)))
+    ? folders.find((f) => same(f, a.subject)) ||
+      one(folders.filter((f) => same(posix.basename(f), a.subject)))
     : one(subjects)
   if (!subject || /[#^|[\]]/.test(subject)) throw new Error('Choose a subject folder: ' + subjects.join(', '))
   const syllabus = folders.find(
@@ -51,33 +56,45 @@ async function begin(vault, store, a) {
       e.path.startsWith(subject + '/') &&
       (e.path.startsWith(syllabus + '/') || /\/(?:weekly )?syllabus\.md$/i.test(e.path)),
   )
-  const terms = new Set(normalize(a.topic || a.question).match(/[\p{L}\d]{3,}/gu))
+  const weeks = a.weeks || (/mathematics$/i.test(subject) ? [1, 2] : [])
   const matches = []
-  for (const file of files) {
-    const { content } = await vault.read(file.path)
+  const index = []
+  const pages = []
+  for (const file of files.sort((x, y) => x.path.localeCompare(y.path, 'en', { numeric: true }))) {
+    const { content, version } = await vault.read(file.path)
     let week = file.path.match(/week\s*(\d+)/i)?.[1]
-    for (const line of content.split(/\r?\n/)) {
-      week = line.match(/^#+\s*week\s*(\d+)/i)?.[1] || week
-      const row = line.match(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|/)
-      if (!line.trim() || /^(\| *(ID |---)|#* *Week \d+ *$)/i.test(line)) continue
-      const topic = row?.[2] || line.trim()
-      const score = [...terms].filter((t) => normalize(topic).includes(t)).length
-      matches.push({ path: file.path, week, id: row?.[1], topic: topic.slice(0, 300), score })
+    const cacheKey = file.path + ':' + version
+    if (!pageCache.has(cacheKey)) {
+      if (pageCache.size >= 64) pageCache.delete(pageCache.keys().next().value)
+      pageCache.set(cacheKey, content.split(/\r?\n/))
     }
+    const selected = []
+    for (const line of pageCache.get(cacheKey)) {
+      week = line.match(/^#+\s*week\s*(\d+)/i)?.[1] || week
+      const row = line.match(/^\|\s*(W\d+\.\d+)\s*\|\s*([^|]+?)\s*\|/i)
+      const active = !week || !weeks.length || weeks.includes(Number(week))
+      if (active) selected.push(line)
+      if (row) (active ? matches : index).push({ week, id: row[1], topic: row[2] })
+    }
+    if (selected.length) pages.push({ path: file.path, content: selected.join('\n') })
   }
-  matches.sort((a, b) => b.score - a.score)
-  return store.start(a, subject, matches.slice(0, 8))
+  const s = store.start(a, subject, matches)
+  s.syllabus = matches
+  s.pages = pages
+  s.index = index
+  return s
 }
 
 async function prepare(vault, s, a, reserved) {
   const entries = await inventory(vault, s.subject)
   const paths = entries.filter((e) => e.type === 'note').map((e) => e.path)
   const folder = (name) =>
-    entries.find((e) => e.type === 'folder' && same(e.path.replace(/[-_]/g, ' '), s.subject + '/' + name))?.path ||
-    s.subject + '/' + name
+    entries.find((e) => e.type === 'folder' && same(e.path.replace(/[-_]/g, ' '), s.subject + '/' + name))
+      ?.path || s.subject + '/' + name
   const notes = new Map()
   async function read(path) {
-    if (!notes.has(path)) notes.set(path, paths.includes(path) ? await vault.read(path) : { path, content: '' })
+    if (!notes.has(path))
+      notes.set(path, paths.includes(path) ? await vault.read(path) : { path, content: '' })
     return notes.get(path)
   }
   const template = await templates()
@@ -97,10 +114,14 @@ async function prepare(vault, s, a, reserved) {
       const { content } = await read(p)
       const intro = content.split(/^## /m)[0]
       const exam = [s.exam, s.year].filter(Boolean).join(' · ')
+      const original = content.split(/^## 01 .*\r?$/m)[1]?.split(/^## 02 /m)[0] || ''
+      const legacy = intro.split(/^\| \*\*Exam\*\*/m)[0].replace(/^# .*(?:\r?\n|$)/, ' ')
+      const fingerprint = '<!-- gyob-source-' + sha256Hex(normalize(s.question)) + ' -->'
       if (
-        (normalize(intro.split(/^\| \*\*Exam\*\*/m)[0].replace(/^# .*(?:\r?\n|$)/, ' ')) ===
-          normalize(s.question) ||
-          (s.qid && intro.startsWith('# ' + s.qid + ' | ') && normalize(intro).includes(normalize(s.question)))) &&
+        (!s.qid || intro.startsWith('# ' + s.qid + ' | ')) &&
+        (original.includes(fingerprint) ||
+          normalize(original) === normalize(s.question) ||
+          same(legacy, s.question)) &&
         (!exam || intro.includes('| **Exam** | ' + exam + ' |')) &&
         (!s.number || intro.includes('| **Original Q.NO.** | ' + s.number + ' |'))
       )
@@ -112,10 +133,15 @@ async function prepare(vault, s, a, reserved) {
       if (s.path && s.path !== found) delete s.versions[s.path]
       s.path = found
       s.qid =
-        (await read(found)).content.match(/^# (Q\d+)\b/i)?.[1] || stem(posix.basename(found)).match(/^Q\d+/i)?.[0]
+        (await read(found)).content.match(/^# (Q\d+)\b/i)?.[1] ||
+        stem(posix.basename(found)).match(/^Q\d+/i)?.[0]
     }
     let n = 1
-    while (reserved.includes(n) || paths.some((p) => Number(posix.basename(p).match(/^Q(\d+)\b/i)?.[1]) === n)) n++
+    while (
+      reserved.includes(n) ||
+      paths.some((p) => Number(posix.basename(p).match(/^Q(\d+)\b/i)?.[1]) === n)
+    )
+      n++
     s.qid ||= 'Q' + String(n).padStart(3, '0')
     s.path ||= questions + '/' + s.qid + ' - ' + safe(s.title) + '.md'
   }
@@ -128,7 +154,10 @@ async function prepare(vault, s, a, reserved) {
     const basic = kind === 'basics'
     const dir = folder(basic ? 'Basic Concepts' : 'Concepts')
     for (const item of a[kind] || []) {
-      const match = s.syllabus.find((t) => same(t.topic, item.name) || (t.id && item.id && same(t.id, item.id)))
+      const match = s.syllabus.find((t) => (item.id ? t.id && same(t.id, item.id) : same(t.topic, item.name)))
+      if (!basic && s.syllabus.length && !match) throw new Error('Choose a real syllabus ID for ' + item.name)
+      if (!basic && item.week && match?.week && item.week.replace(/^week\s*/i, '') !== match.week)
+        throw new Error('Check week for ' + item.name)
       const key = safe(item.name)
       const path =
         one(paths.filter((p) => posix.dirname(p) === dir && same(stem(posix.basename(p)), key))) ||
@@ -143,15 +172,25 @@ async function prepare(vault, s, a, reserved) {
       ref.id ||= prior?.[2] || (!basic && match?.id) || item.id
       ref.week ||= prior?.[1] || (!basic && match?.week) || item.week
       if (ref.id && item.id && !same(ref.id, item.id)) throw new Error('Check concept ID for ' + item.name)
-      changes.set(
-        ref.path,
-        concept(await template(basic ? 'basic-concepts' : 'concepts'), old, { ...item, ...ref }, basic, s),
-      )
+      ref.prerequisites = item.prerequisites || ref.prerequisites
+      if (basic)
+        changes.set(ref.path, concept(await template('basic-concepts'), old, { ...item, ...ref }, true, s))
     }
   }
-  if (a.basics?.length) {
+  if (a.concepts?.length || a.basics?.length) {
     for (const ref of s.concepts) {
-      if (changes.has(ref.path)) continue
+      const item = a.concepts?.find((c) => same(c.name, ref.name))
+      if (item) {
+        for (const name of item.prerequisites || []) {
+          if (![...s.basics, ...s.concepts].some((c) => c !== ref && (same(c.name, name) || c.id === name)))
+            throw new Error('Unknown prerequisite for ' + ref.name + ': ' + name)
+        }
+        changes.set(
+          ref.path,
+          concept(await template('concepts'), (await read(ref.path)).content, { ...item, ...ref }, false, s),
+        )
+        continue
+      }
       const old = (await read(ref.path)).content
       if (!old) throw new Error('Check course concept path: ' + ref.path)
       changes.set(ref.path, concept(await template('concepts'), old, ref, false, s))
@@ -162,7 +201,10 @@ async function prepare(vault, s, a, reserved) {
       ...(a.formulas || []),
       ...s.earlyFormulas.filter((f) => !a.formulas?.some((r) => same(r.name, f.name))),
     ]
-    a.symbols ||= s.earlySymbols
+    for (const f of a.formulas) {
+      if (!f.concept || !f.symbols?.length)
+        throw new Error('Resend the earlier formula with its concept and symbols: ' + f.name)
+    }
   }
   const pending = []
   for (const kind of ['formulas', 'patterns']) {
@@ -175,7 +217,9 @@ async function prepare(vault, s, a, reserved) {
         paths.filter(
           (p) =>
             [dir, s.subject].includes(posix.dirname(p)) &&
-            [title + ' Index', title + 's', title].some((name) => same(stem(posix.basename(p)), name)),
+            [title + ' Index', title + 's', title, pattern ? 'pattern-bundle' : 'formulas-bundle'].some(
+              (name) => same(stem(posix.basename(p)), name),
+            ),
         ),
       ) || dir + '/' + title + ' Index.md'
     const old = (await read(path)).content
@@ -216,6 +260,22 @@ async function prepare(vault, s, a, reserved) {
           ids.add(ref.id)
         }
         s[kind].push(ref)
+      }
+      if (pattern) {
+        for (const key of ['similar', 'alternative']) {
+          if (!item[key]) continue
+          const id = item[key].match(/^P\d+\b/)?.[0]
+          if (!id || id === ref.id || !old.includes('| ' + id + ' | **'))
+            throw new Error('Compare only another saved pattern ID')
+        }
+      } else if (!s.concepts.some((c) => same(c.name, item.concept) || (c.id && same(c.id, item.concept)))) {
+        throw new Error(
+          'For ' +
+            item.name +
+            ' set concept to a taught ID (' +
+            s.concepts.map((c) => c.id || c.name).join(', ') +
+            ') or include the missing taught concept in concepts in this same call. Retry this ticket now.',
+        )
       }
       pending.push({ kind, item: { ...item, ...ref } })
     }
@@ -296,8 +356,9 @@ async function commit(vault, inbox, store, s, a) {
     if (image.storage === 'file' && !image.name) image.name = s.qid + '-screenshot.' + info.ext
   }
   const preview = changes.get(s.path)
-  if (a.practice && normalize(a.practice) === normalize(s.question)) throw new Error('Change the practice values')
-  if (a.symbols?.length && !a.formulas?.length) throw new Error('Include the formula for these symbols')
+  if (a.practice && normalize(a.practice) === normalize(s.question))
+    throw new Error('Change the practice values')
+
   if (a.practice && (!preview.includes(a.practice) || !preview.includes('> [!check]-')))
     throw new Error('Keep the existing practice question')
   if (a.difficulties?.length && !preview.includes('### Personal test'))
@@ -340,9 +401,14 @@ async function commit(vault, inbox, store, s, a) {
     await store.save()
   }
   await verify(vault, s, changes)
+  if (bytes) {
+    const section = (await vault.read(s.path, true)).content.split('## 01 ')[1]?.split('## 02 ')[0]
+    if (!section?.includes(a.screenshot.storage === 'file' ? a.screenshot.name : bytes.toString('base64')))
+      throw new Error('Verify saved screenshot')
+    s.imageSaved = true
+  }
   if (s.stage === 1 && a.formulas) {
     s.earlyFormulas = a.formulas
-    s.earlySymbols = a.symbols
   } else if (s.stage > 1) {
     delete s.earlyFormulas
     delete s.earlySymbols
@@ -353,9 +419,28 @@ async function commit(vault, inbox, store, s, a) {
 export async function study(name, a, { vault, inbox, client, conversation }) {
   const spec = studyTools.find((t) => t.name === name)
   validate(a, { ...spec, type: 'object' })
+  for (const key of ['question', 'practice', 'feedback', 'checked_answer']) {
+    if (!a[key]) continue
+    a[key] = a[key]
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '\n\n$$\n' + math.trim() + '\n$$\n\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  }
   return vault.locked(async () => {
     const store = await session(vault, client, conversation)
-    if (name === 'study_context') return store.response(await begin(vault, store, a), a.reload)
+    if (name === 'study_context') {
+      const current = await begin(vault, store, a)
+      if (a.attachment && !current.imageSaved && !current.draft?.screenshot) {
+        current.expectsImage = true
+        try {
+          const image = await downloadImage(a.attachment.download_url)
+          current.draft = { ...current.draft, screenshot: { base64: image.toString('base64') } }
+        } catch {
+          /* The local upload fallback is returned without exposing signed URLs. */
+        }
+      }
+      return store.response(current, a.reload || !a.question || !!current.draft)
+    }
     const s = store.find(a.study_id)
     const prior = s.receipts.find((r) => r.ticket === a.ticket)
     if (prior)
@@ -369,7 +454,29 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
         resume: 'Call study_context to resume. Do not submit this instruction again.',
       }
     if (s.ticket !== a.ticket || s.stage > 3) throw new Error('Resume the current study stage first')
-    checkStage(s.stage, a, s.practice)
+    const { instruction, action, pause, ticket, study_id, ...fields } = a
+    const draft = mergeDraft(s.draft, fields)
+    a = { ...draft, instruction, action, pause, ticket, study_id }
+    checkStage(s.stage, a, s.practice, action === 'draft')
+    if (a.screenshot?.base64) validateImageBuffer(decodeBase64Image(a.screenshot.base64), a.screenshot.name)
+    if (s.stage === 2 && action !== 'draft' && a.concepts?.some((c) => c.confusion) && !a.reasoning)
+      throw new Error(
+        'Include reasoning with the explanation and concrete example that resolved the learner’s confusion. Retry this ticket.',
+      )
+    if (s.stage === 2 && a.patterns && /\\begin\{[bp]?matrix\}/.test(s.question) && !a.formulas?.length)
+      throw new Error('Include the taught matrix formulas with their symbols and readings')
+    if (action === 'draft') {
+      s.draft = draft
+      return store.response(s)
+    }
+    if (s.stage === 1 && a.action !== 'early') {
+      s.draft = draft
+      s.receipts.push({ ticket, advanced: true, written: [] })
+      s.stage = 2
+      s.ticket = randomUUID()
+      return { ...(await store.response(s, false, a.pause)), advanced: true, written: [] }
+    }
+    if (s.stage === 2 && !s.path && !a.concepts?.length) throw new Error('Resume the concept draft first')
     let written
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -388,10 +495,57 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
     }
     s.practice ||= !!a.practice
     s.receipts.push({ ticket: a.ticket, saved_stage: s.stage, written })
-    s.stage++
+    if (a.action === 'early') {
+      delete draft.screenshot
+      s.draft = draft
+    } else delete s.draft
+    if (a.action === 'early') a.pause = true
+    else s.stage++
     s.ticket = s.stage <= 3 ? randomUUID() : undefined
     const result = await store.response(s, false, a.pause)
     if (a.screenshot?.inbox_id) await inbox.remove(a.screenshot.inbox_id).catch(() => {})
     return { ...result, verified: true, written }
   })
+}
+
+function mergeDraft(previous, fields) {
+  const result = { ...previous, ...fields }
+  for (const key of ['concepts', 'basics', 'formulas', 'patterns', 'difficulties']) {
+    if (!fields[key]) continue
+    if (!fields[key].length) continue
+    const rows = new Map()
+    for (const row of [...(previous?.[key] || []), ...fields[key]]) {
+      const id = normalize(row.name || row.id)
+      rows.set(id, { ...rows.get(id), ...row })
+    }
+    result[key] = [...rows.values()]
+  }
+  return result
+}
+
+async function downloadImage(raw) {
+  const url = new URL(raw)
+  if (
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !/^(?:files\.oaiusercontent\.com|(?:[a-z0-9-]+\.)?usercontent\.openai\.com|(?:[a-z0-9-]+\.)?oaiusercontent\.com|chatgpt\.com)$/.test(
+      url.hostname,
+    )
+  )
+    throw new Error('Untrusted image source')
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) })
+  if (!response.ok || Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES)
+    throw new Error('Image unavailable')
+  const chunks = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > MAX_IMAGE_BYTES) throw new Error('Image too large')
+    chunks.push(chunk)
+  }
+  const bytes = Buffer.concat(chunks)
+  validateImageBuffer(bytes)
+  return bytes
 }

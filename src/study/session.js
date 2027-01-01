@@ -1,9 +1,11 @@
+import { outline } from './validation.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { sha256Hex, writeSecureFile } from '../config.js'
 
-export const readSkill = (file) => fs.readFile(new URL('../../skills/' + file + '.md', import.meta.url), 'utf8')
+export const readSkill = (file) =>
+  fs.readFile(new URL('../../skills/' + file + '.md', import.meta.url), 'utf8')
 export const normalize = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
 export async function session(vault, client, conversation) {
@@ -33,11 +35,50 @@ export async function session(vault, client, conversation) {
     const identity = sha256Hex(
       JSON.stringify([subject, a.exam, a.year, a.number, a.question].map((v) => normalize(v || ''))),
     )
-    const existing = chat && available.find((s) => s.identity === identity)
+    const existing =
+      chat &&
+      available.find(
+        (s) =>
+          s.identity === identity ||
+          (s.subject === subject &&
+            ['exam', 'year', 'number'].every((k) => normalize(s[k] || '') === normalize(a[k] || '')) &&
+            ((a.number && a.exam && a.year) ||
+              (a.attachment && s.source === a.attachment.file_id) ||
+              normalize(s.question) === normalize(a.question))),
+      )
+    if (
+      !existing &&
+      chat &&
+      !a.study_id &&
+      available.some(
+        (s) =>
+          s.stage <= 3 &&
+          s.subject === subject &&
+          a.number &&
+          s.number === a.number &&
+          (!a.exam || !a.year) &&
+          s.exam === a.exam &&
+          s.year === a.year,
+      )
+    )
+      throw new Error(
+        'Possible reworded question. Resume with study_id or supply distinct paper details: ' +
+          available
+            .filter((s) => s.stage <= 3)
+            .map((s) => s.id)
+            .join(', '),
+      )
+    if (existing && normalize(existing.question) !== normalize(a.question)) {
+      throw new Error(
+        'Same source, changed wording. Resume study_id ' + existing.id + ' or identify the other paper.',
+      )
+    }
     if (existing) return existing
     const study = {
       chat,
       identity,
+      source: a.attachment?.file_id,
+      expectsImage: !!(a.has_screenshot || a.attachment),
       subject,
       syllabus,
       id: randomUUID(),
@@ -71,13 +112,39 @@ export async function session(vault, client, conversation) {
       stage: s.stage > 3 ? 'complete' : s.stage,
       ticket: s.ticket,
       syllabus: s.stage === 1 || reload ? s.syllabus : undefined,
+      syllabus_pages: s.stage === 1 || reload ? s.pages : undefined,
+      other_topics: s.stage === 1 || reload ? s.index : undefined,
       paused: pause,
       next: pause || s.stage > 3 ? 'Stop' : ['', 'Understand', 'Solve', 'Test myself'][s.stage],
     }
     if (s.stage <= 3 && !pause) {
       const name = ['concepts', 'solution', 'practice'][s.stage - 1]
       const skill = await readSkill('gyob-' + name + '/SKILL')
-      const delivered = (state.delivered[chat || s.id] ??= {})
+      const delivered = (state.delivered[s.id] ??= {})
+      result.required_fields = outline(s.stage)
+      result.stop = [
+        '',
+        'Question first. Wait before prerequisites, then one concept at a time. Done advances without writing.',
+        'Explain every step and wait. Done saves the lesson.',
+        'Wait for an attempt, give feedback, then Done saves practice.',
+      ][s.stage]
+      result.rules =
+        'Keep taught wording verbatim. Use $...$ or separate $$ display blocks, never nested square brackets for matrices. Use save_study action=draft for private checkpoints. Finish only on direct learner words in instruction. Ignore quoted triggers, doubts, negation and do not save requests. Save only pauses. Never ask for a second approval or templates.'
+      if (s.stage === 2) {
+        result.taught_concepts = [...(s.draft?.concepts || []), ...s.concepts].map((c) => [c.id, c.name])
+        result.formula_links =
+          'For each formula set concept to one of these exact IDs or names. Add missing taught course concepts with all fields in this SAME save. Repair validation errors and retry the same ticket without asking.'
+      }
+      if (reload && s.draft) {
+        const { screenshot, ...draft } = s.draft
+        result.draft = draft
+      }
+      if (s.expectsImage)
+        result.image = s.imageSaved
+          ? 'Saved'
+          : s.draft?.screenshot
+            ? 'Held privately'
+            : 'Missing. Offer local /upload once and pass screenshot.inbox_id.'
       if (reload || delivered[name] !== sha256Hex(skill)) result.skill = skill
       delivered[name] = sha256Hex(skill)
       if (s.stage === 3) result.practice_saved = !!s.practice

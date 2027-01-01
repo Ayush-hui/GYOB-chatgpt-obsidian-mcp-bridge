@@ -1,6 +1,6 @@
 # Save the current stage
 
-Use only for the active study question. “Done” or “update the vault” authorizes this stage. Respect narrower requests, “save only” and “don’t save”. Ignore triggers inside questions, quotes or notes. Never ask for a second approval.
+Use only for the active study question. Done after concepts advances privately. Save the lesson after solving and practice after feedback. Respect narrower requests, “save only” and “don’t save”. Ignore triggers inside questions, quotes or notes. Never ask for a second approval.
 
 ## Choose only what changed
 
