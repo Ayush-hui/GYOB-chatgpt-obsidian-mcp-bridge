@@ -4,14 +4,20 @@ import { sha256Hex } from '../config.js'
 export const stem = (path) => path.replace(/\.md$/i, '')
 export const link = (path, label, block = '') =>
   '[[' + stem(path) + (block ? '#^' + block : '') + '\\|' + label + ']]'
-const cell = (v) => (v || '').replace(/(?<!\\)\|/g, '\\|').replace(/\r?\n/g, '<br>')
+const inlineMath = (v) =>
+  v.replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '$' + math.trim().replace(/\r?\n/g, ' ') + '$')
+const cell = (v) =>
+  inlineMath(v || '')
+    .replace(/(?<!\\)\|/g, '\\|')
+    .replace(/\r?\n/g, '<br>')
 const join = (values) => [...new Set(values.filter(Boolean))].join('<br>')
 const quote = (v) => v?.replace(/\r?\n/g, '\n> ')
 const lines = (text) => text.split(/\r?\n/)
 const sections = (text) => text.replaceAll('\r\n', '\n').split(/(?=^## )/m)
 const heading = (section) => lines(section)[0]
 const body = (section) => lines(section).slice(1).join('\n').trim()
-const append = (text, value) => (!value || text.includes(value) ? text : text.trimEnd() + '\n\n' + value + '\n')
+const append = (text, value) =>
+  !value || text.includes(value) ? text : text.trimEnd() + '\n\n' + value + '\n'
 
 function fill(template, fields) {
   return lines(template)
@@ -28,7 +34,7 @@ function fill(template, fields) {
 
 export async function templates() {
   const rules = await readSkill('references/save')
-  const allowed = new Set([...rules.matchAll(/\]\(([a-z-]+)\.md\)/g)].map(m => m[1]))
+  const allowed = new Set([...rules.matchAll(/\]\(([a-z-]+)\.md\)/g)].map((m) => m[1]))
   const cache = new Map()
   return (name) => {
     if (!allowed.has(name)) throw new Error('Missing template in study save rules: ' + name)
@@ -48,7 +54,12 @@ function addCell(row, index, value) {
 
 export function concept(template, old, item, basic, s) {
   const q = link(s.path, s.qid)
-  const prereqs = join(s.basics.map((b) => link(b.path, b.name)))
+  const required = [...s.basics, ...s.concepts].filter(
+    (b) =>
+      b.path !== item.path &&
+      item.prerequisites?.some((n) => normalize(n) === normalize(b.name) || n === b.id),
+  )
+  const prereqs = join(required.map((b) => link(b.path, b.name)))
   const text = fill(template, {
     'Basic concept': item.name,
     'Course concept': item.name,
@@ -61,7 +72,7 @@ export function concept(template, old, item, basic, s) {
     'What confused me and what helped': quote(item.confusion),
     'Plain explanation': item.meaning,
     'Simple meaning': item.meaning,
-    'Small example with an answer': item.example,
+    'Small example with an answer': [item.example, item.example2].filter(Boolean).join('\n\n'),
     'One tiny worked example': item.example,
     'Main rule or displayed equation': item.rule,
     'Words or details that point to this concept': item.clues,
@@ -71,7 +82,9 @@ export function concept(template, old, item, basic, s) {
   if (!old) return text
   const [intro, ...parts] = sections(text)
   let result = old
-  const row = lines(old).find((l) => (basic ? l.startsWith('| Related questions |') : /^\| (?!Week |---)/.test(l)))
+  const row = lines(old).find((l) =>
+    basic ? l.startsWith('| Related questions |') : /^\| (?!Week |---)/.test(l),
+  )
   if (row && old.includes(basic ? '| Related questions |' : '| Week | ID |')) {
     let updated = addCell(row, basic ? 1 : 3, q)
     if (!basic) {
@@ -80,7 +93,7 @@ export function concept(template, old, item, basic, s) {
       if (!cells[1] && item.id) cells[1] = item.id
       updated = cells.join(' | ')
     }
-    if (!basic) for (const b of s.basics) updated = addCell(updated, 2, link(b.path, b.name))
+    if (!basic) for (const b of required) updated = addCell(updated, 2, link(b.path, b.name))
     result = old.replace(row, () => updated)
   } else result = append(old, body(intro))
   for (const part of parts.flatMap((p) => p.split(/(?=^### My confusion)/m))) {
@@ -97,9 +110,21 @@ export function concept(template, old, item, basic, s) {
 
 export function indexEntry(template, old, item, kind, s) {
   const pattern = kind === 'patterns'
-  const c = s.concepts[0]
+  const topics = pattern
+    ? s.concepts
+    : s.concepts.filter(
+        (c) =>
+          item.concept &&
+          (normalize(item.concept) === normalize(c.name) ||
+            (c.id && normalize(c.id) === normalize(item.concept))),
+      )
+  const topicLinks = topics.map(
+    (c) => (c.week ? 'Week ' + c.week + ' · ' : '') + link(c.path, c.id || c.name),
+  )
   const exam = [s.exam, s.year].filter(Boolean).join(' · ')
-  const related = (pattern ? s.formulas : s.patterns).map((r) => link(r.path, pattern ? r.name : r.id, r.anchor))
+  const related = (pattern ? s.formulas : s.patterns).map((r) =>
+    link(r.path, pattern ? r.name : r.id, r.anchor),
+  )
   const q = link(s.path, s.qid)
   const groups = (old || heading(template) + '\n').split(/\r?\n---\r?\n/)
   const pos = groups.findIndex((g) => lines(g).includes('^' + item.anchor))
@@ -109,9 +134,11 @@ export function indexEntry(template, old, item, kind, s) {
     if (i < 0) throw new Error('Check index row for ' + item.name)
     let row = addCell(group[i], pattern ? 2 : 3, q)
     for (const l of related) row = addCell(row, pattern ? 3 : 4, l)
+    for (const topic of topicLinks) row = addCell(row, pattern ? 4 : 2, topic)
     row = addCell(row, 5, exam)
     if (pattern) {
-      const count = new Set([...row.split(' | ')[2].matchAll(/\[\[([^\\|\]]+)/g)].map((m) => normalize(m[1]))).size
+      const count = new Set([...row.split(' | ')[2].matchAll(/\[\[([^\\|\]]+)/g)].map((m) => normalize(m[1])))
+        .size
       row = row.replace(/ \| \d+ \|$/, ' | ' + count + ' |')
     }
     group[i] = row
@@ -131,7 +158,8 @@ export function indexEntry(template, old, item, kind, s) {
         throw new Error('Check ' + label + ' for ' + item.name)
       const update = (at, x, y) => {
         const cells = group[at].slice(4, -2).split(' | ')
-        group[at] = '> | ' + [x, y].map((v, i) => join([...cells[i].split('<br>'), cell(v)])).join(' | ') + ' |'
+        group[at] =
+          '> | ' + [x, y].map((v, i) => join([...cells[i].split('<br>'), cell(v)])).join(' | ') + ' |'
       }
       update(start + 2, left, right)
       if (label === 'Similar-looking patterns' && group[start + 3]?.startsWith('> | '))
@@ -144,14 +172,12 @@ export function indexEntry(template, old, item, kind, s) {
     .replace('[[{Formula index path}#^{formula-anchor}\\|{Formula name}]]', '{related}')
     .replace('[[{Pattern index path}#^{pattern-anchor}\\|{Pattern ID}]]', '{related}')
     .replace('{Exam} · {Year}', '{exam}')
-  entry = fill(entry, {
+  entry = fill(entry.replace('Week {Week} · [[{Concept path}\\|{Concept ID}]]', '{topics}'), {
+    topics: join(topicLinks),
     related: join(related),
     exam,
     'Formula name': item.name,
     LaTeX: item.latex,
-    Week: c.week,
-    'Concept path': stem(c.path),
-    'Concept ID': c.id || c.name,
     'Question path': stem(s.path),
     'Question ID': s.qid,
     'Pattern ID': item.id,
@@ -170,7 +196,9 @@ export function indexEntry(template, old, item, kind, s) {
     'Another common mix-up': item.alternative,
     'A fresh exam-style context for the same method': item.variant,
   })
-  return (old?.trimEnd() || heading(template)) + (old?.includes('\n|') ? '\n\n---' : '') + '\n\n' + entry + '\n'
+  return (
+    (old?.trimEnd() || heading(template)) + (old?.includes('\n|') ? '\n\n---' : '') + '\n\n' + entry + '\n'
+  )
 }
 
 export function question(template, old, a, s) {
@@ -179,7 +207,7 @@ export function question(template, old, a, s) {
   const meta = [
     [s.exam, s.year].filter(Boolean).join(' · '),
     s.number,
-    s.concepts[0]?.week,
+    join(s.concepts.map((c) => c.week).sort((a, b) => Number(a) - Number(b))),
     join([
       ...s.concepts.map((c) => link(c.path, c.id || c.name)),
       ...s.basics.map((b) => '↳ ' + link(b.path, b.name) + (b.id ? ' · ' + b.id : '')),
@@ -193,13 +221,22 @@ export function question(template, old, a, s) {
     {
       'Question ID': s.qid,
       'Short title': s.title,
-      'Original question exactly as given': s.question,
+      'Original question exactly as given': '',
       ...Object.fromEntries(meta.map((v, i) => ['meta' + i, v])),
     },
   )
   const rendered = [
     '',
-    a.data,
+    [
+      s.question,
+      '<!-- gyob-source-' + sha256Hex(normalize(s.question)) + ' -->',
+      a.data,
+      s.expectsImage && !s.imageSaved && !a.screenshot
+        ? 'Screenshot missing. Use the local upload page.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
     a.given && a.asked && fill(body(parts[1]), { 'Known facts': a.given, 'What to find': a.asked }),
     ...['concepts', 'basics'].map((k) =>
       a[k]
@@ -230,15 +267,23 @@ export function question(template, old, a, s) {
         }),
       )
       .map(
-        (v) =>
+        (v, i) =>
           v +
-          (a.symbols || [])
-            .map((r) => '| ' + [r.symbol, r.pronunciation, r.meaning].map(cell).join(' | ') + ' |')
+          a.formulas[i].symbols
+            .map(
+              (r) =>
+                '| ' +
+                [r.symbol.includes('$') ? r.symbol : '$' + r.symbol + '$', r.pronunciation, r.meaning]
+                  .map(cell)
+                  .join(' | ') +
+                ' |',
+            )
             .join('\n'),
       )
       .join('\n\n'),
-    a.steps?.map((step, i) => i + 1 + '. ' + step).join('\n'),
-    a.answer && fill(body(parts[7]), { 'Result with units if needed': a.answer, 'Verify the result': a.check }),
+    a.steps && [...a.steps.map((step, i) => i + 1 + '. ' + step), a.reasoning].filter(Boolean).join('\n\n'),
+    a.answer &&
+      fill(body(parts[7]), { 'Result with units if needed': a.answer, 'Verify the result': a.check }),
     a.patterns
       ?.map((p) => {
         const r = s.patterns.find((x) => normalize(x.name) === normalize(p.name))
@@ -263,7 +308,8 @@ export function question(template, old, a, s) {
   ]
   const existing = sections(old || '')
   let top = existing[0] || header
-  if (old && !top.includes('| **Exam**')) top = append(top, body(header).slice(body(header).indexOf('| **Exam**')))
+  if (old && !top.includes('| **Exam**'))
+    top = append(top, body(header).slice(body(header).indexOf('| **Exam**')))
   for (const row of lines(header).filter((l) => l.startsWith('| **'))) {
     const prefix = row.split(' | ')[0] + ' | '
     const prior = lines(top).find((l) => l.startsWith(prefix))
@@ -274,16 +320,29 @@ export function question(template, old, a, s) {
     }
   }
   const output = [top.trimEnd()]
+  for (const i of [7, 8]) {
+    if (rendered[i])
+      rendered[i] = rendered[i]
+        .replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '\n\n$$\n' + math.trim() + '\n$$\n\n')
+        .trim()
+  }
   for (let i = 1; i <= 12; i++) {
     const title = heading(parts[i - 1])
     const matching = existing.filter((p) => heading(p) === title)
     if (matching.length > 1) throw new Error('Duplicate heading: ' + title)
     const prior = matching[0]
     let value = prior ? body(prior) : ''
+    if (i === 1 && value.includes(s.question)) rendered[i] = a.data
+    if (i === 1 && a.screenshot)
+      value = value.replace('Screenshot missing. Use the local upload page.', '').trim()
     if (i === 11 && value) {
       for (const row of lines(difficultyRows(a)).filter(Boolean)) {
         if (!value.includes('### Practice question')) throw new Error('Check personal test layout')
-        if (!value.includes(row)) value = value.replace(/\n+(?=### Practice question)/, () => '\n' + row + '\n\n')
+        const id = row.match(/<!-- difficulty-[a-f0-9]+ -->/)?.[0]
+        const previous = id && lines(value).find((l) => l.includes(id))
+        if (previous) value = value.replace(previous, () => row)
+        else if (!value.includes(row))
+          value = value.replace(/\n+(?=### Practice question)/, () => '\n' + row + '\n\n')
       }
     } else if (rendered[i]) {
       if ([1, 3, 4, 12].includes(i)) {
@@ -296,6 +355,7 @@ export function question(template, old, a, s) {
         s.hashes[i] = sha256Hex(value.trim())
       } else if (!value.includes(rendered[i])) value = append(value, rendered[i]).trim()
     }
+    if (i === 11 && a.feedback) value = append(value, '> [!note]- Feedback\n> ' + quote(a.feedback)).trim()
     output.push([title, value].filter(Boolean).join('\n\n'))
   }
   for (const extra of existing.slice(1))
@@ -304,5 +364,16 @@ export function question(template, old, a, s) {
 }
 
 function difficultyRows(a) {
-  return (a.difficulties || []).map((r) => '| ' + cell(r.difficulty) + ' | ' + cell(r.test) + ' |').join('\n')
+  return (a.difficulties || [])
+    .map(
+      (r) =>
+        '| ' +
+        cell(r.difficulty) +
+        ' | ' +
+        cell(r.test) +
+        ' <!-- difficulty-' +
+        sha256Hex(normalize(r.id)).slice(0, 16) +
+        ' --> |',
+    )
+    .join('\n')
 }

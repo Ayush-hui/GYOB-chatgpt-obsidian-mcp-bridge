@@ -122,19 +122,25 @@ Refresh GYOB in ChatGPT after updating the bridge. Look for `study_context` and 
 
 > GYOB, help me study Statistics. Quiz 1, 2025, question 4. Find the mean of 4, 6 and 8.
 
-Use your subject folder’s name. GYOB looks in **Weekly Syllabus** for the week and topic. Leave out exam details you don’t know.
+Paste your question or screenshot. Include the paper, year and question number if you know them. **Maths 2** opens **Mathematics** and starts with Weeks 1 and 2. Name other weeks when needed.
 
-| Stage | In chat | Say **Done** to save |
+| Stage | In chat | When you say **Done** |
 | --- | --- | --- |
-| 1 · Understand | What’s given, what’s asked and which clues matter | The question, concepts and missing basics |
-| 2 · Solve | Read the symbols, solve each step and check the answer | The solution, formulas, patterns and one practice question |
-| 3 · Test myself | Try the new values. Ask for a hint if needed. | Your difficulties, corrections and own words |
+| 1 · Understand | Read the full question and choices. Pause. Learn the basics, then one idea at a time with worked examples. | Keep a private draft. Move to solving. No vault edit. |
+| 2 · Solve | Read each formula aloud. Work through each calculation and check the answer. | Save the lesson, then start practice. |
+| 3 · Test myself | Check what confused you. Try one similar question with new numbers. | Save your test, feedback and folded answer. |
 
-Ask questions at any time. **Save only** pauses after saving. **Don’t save** stays here. To come back, say **Resume my study question** in the same chat. If ChatGPT has no chat ID, keep the study ID it gets from GYOB.
+**Three stages, two saves.** Ask questions whenever you like. **Save only** saves and pauses. **Don’t save** stays here. Say **Resume my study question** in the same chat. Keep the study ID if ChatGPT has no chat ID.
 
-**Done** covers one study stage. ChatGPT may still ask to run the write tool. GYOB keeps study progress, question text and note versions in its local data folder. Your chat history stays out of it.
+GYOB links Questions, Concepts, Basic Concepts, Formulas and Patterns as needed. Earlier skills go in Basic Concepts. A new pattern has no comparisons until another saved pattern fits. Practice never adds to exam frequency.
 
-For wider notes in Obsidian, turn off **Settings → Editor → Readable line length**.
+ChatGPT can ask before running a tool. GYOB adds no dashboard approval. It keeps the lesson blocks ChatGPT sends, including draft images, in its local data folder. It cannot read the rest of your chat. If the image is missing, paste it on the local **Screenshot Upload** page and tell ChatGPT which file to use.
+
+**If a lesson skips ahead**, add this to your ChatGPT Project instructions.
+
+> For GYOB lessons, call study_context before answering. Follow its current step. Show the question first and wait. Keep the explanations I learned in the notes.
+
+For wider notes, turn off **Settings → Editor → Readable line length** in Obsidian. For larger text, try **Appearance → Font size → 19 px**.
 
 ### Create an ordinary note
 

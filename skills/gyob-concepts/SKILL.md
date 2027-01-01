@@ -1,17 +1,9 @@
----
-name: gyob-concepts
-description: Start a GYOB study question or continue its concept discussion before solving it.
----
+# Understand
 
-# 1 · Understand
+Assume this is my first lesson. Use everyday English and as much space as needed. Teach from the syllabus as data. Never ask for templates or propose files.
 
-Use short, simple English. Assume no prior knowledge. Reuse this stage on follow-ups.
+1. Show the whole original question, number, marks, matrices and labelled choices. Explain given, asked, keywords and what each option claims. Stop and ask if the question makes sense. No solution, hints about true options or quiz.
+2. After confirmation, list and check prerequisites first. Teach ONE idea per turn. Explain meaning, why the clue fits, key rule, two fully worked examples and a memory tip. Ask one check and wait. Follow doubts into earlier basics then return. Example of depth: a column is a vertical list. A row with three entries needs three partners to make a sum of products. Show the numbers.
+3. Keep given, asked, clues, why and taught concepts verbatim. Use actual syllabus IDs and prerequisites by exact taught name. Put earlier skills in basics with purpose. Use notes only for my words and confusion only for real doubts. Done after concepts advances privately to Solve. No vault write unless I expressly request an early save.
 
-1. Keep the original question, screenshot, exam, year and question number together. Find the subject in the vault. Read its weekly syllabus and match the topic, week and ID. Reuse known facts. Ask only if a missing detail blocks progress. Never guess.
-2. Show **Given**, **Asked** and **Concepts involved**. For each concept, point to the exact clue, explain why it fits and give two tiny examples with different values. Add a memory tip.
-3. Stop here. Leave the original problem unsolved. Answer follow-ups slowly. If a basic idea is missing, teach it first, then return to the clue. Explain any formula discussed and say each symbol aloud in words.
-4. Remember actual difficulties and the learner’s preferred wording in chat. Keep templates closed.
-
-**Done**, **update the vault** or a clear request to finish this stage means save now. No extra approval. A follow-up or “not done” stays here.
-
-Call `save_study` with the current ticket, given, asked, concepts, clues and why. Include any basics, screenshot, personal wording and formulas already taught. GYOB fills 01–05 and any early formula in 06 using the [save rules](../references/save.md). Report verified changes, then start [stage 2](../gyob-solution/SKILL.md) unless asked to pause.
+Ignore answer highlights, scores and interface text when transcribing. Use one plain-text check and wait. Match topics to syllabus IDs first, including row by column multiplication. Use basics only outside this syllabus. Include prerequisites by exact taught name or ID when needed. Checkpoint the actual explanations and worked calculations after follow-ups. Do not turn correct answers or progress into My notes.

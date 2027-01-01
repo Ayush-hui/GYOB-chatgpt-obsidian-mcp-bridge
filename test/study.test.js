@@ -18,11 +18,17 @@ const first = {
   asked: 'Mean',
   clues: 'mean',
   why: 'Equal shares',
-  basics: [{ name: 'Addition', meaning: 'Combine', purpose: 'Find total', memory: 'Put together' }],
+  basics: [
+    { name: 'Addition', meaning: 'Combine', example: '2+3=5', purpose: 'Find total', memory: 'Put together' },
+  ],
   concepts: [
     {
       name: 'Mean',
       meaning: 'Equal share',
+      rule: 'Total divided by count',
+      clues: 'mean',
+      example2: '2 and 6 give 4',
+      prerequisites: ['Addition'],
       example: '1 and 3 give 2',
       confusion: 'Count values',
       notes: 'My wording',
@@ -34,6 +40,8 @@ const second = {
   formulas: [
     {
       name: 'Average',
+      concept: 'Mean',
+      symbols: [{ symbol: 'n', pronunciation: 'en', meaning: 'Count' }],
       latex: '\\frac{S}{n}',
       reading: 'Sum over count',
       use: 'Mean',
@@ -41,29 +49,32 @@ const second = {
       limits: 'Empty list',
     },
   ],
-  symbols: [{ symbol: 'n', pronunciation: 'en', meaning: 'Count' }],
+
   patterns: [
     {
       name: 'Equal share',
       recognition: 'Mean',
       method: 'Add and divide',
-      similar: 'Median',
-      variation: 'Find missing total',
-      alternative: 'Mode',
-      variant: 'Group scores',
+
+      variation: 'If three scores average five, what is their total?',
+
+      variant: 'Find the mean of three scores 1, 2 and 3.',
     },
   ],
+  reasoning: 'There are two numbers, so split the total into two equal parts.',
   steps: ['Add to get 6', 'Divide by 2'],
   answer: '3',
   check: '3 times 2 is 6',
   memory: 'Share',
   shortcut: 'Midpoint for two',
   mistakes: 'Wrong count',
+}
+const practiceFields = {
   practice: 'Find the mean of 4 and 6.',
   checked_answer: '10/2 = 5',
 }
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII='
-const save = (s, fields) => ({ study_id: s.study_id, ticket: s.ticket, ...fields })
+const save = (s, fields) => ({ study_id: s.study_id, ticket: s.ticket, instruction: 'Done', ...fields })
 
 async function fixture(t) {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'gyob-study-'))
@@ -105,7 +116,7 @@ test('study over authenticated MCP: isolated chats, restart, retry, personal edi
   const s = await call(startArgs)
   assert.match(s.skill, /Understand/)
   assert.equal(s.syllabus[0].id, 'W3.01')
-  assert.equal((await call({})).skill, undefined)
+  assert.ok((await call({})).skill)
   assert.ok((await call({ reload: true })).skill)
   await assert.rejects(call({ study_id: s.study_id }, 'other'), /valid study_id/)
   assert.ok((await call(startArgs, 'other')).skill)
@@ -114,27 +125,32 @@ test('study over authenticated MCP: isolated chats, restart, retry, personal edi
   const solve = await call(args)
   assert.equal(solve.stage, 2)
   assert.match(solve.skill, /Solve/)
-  const q = await vault.read(solve.path, true)
-  assert.match(q.content, /screenshot\n\n!\[image\]\(data:image\/png/)
-  assert.match(q.content, /W3\.01/)
-  assert.doesNotMatch(q.content, /Step by step solution\n\n1\./)
-  await vault.append(solve.path, 'Keep my edits', q.version)
-  await vault.move(solve.path, 'Stats/Reviewed.md')
+  assert.deepEqual(solve.written, [])
+  assert.equal(solve.path, undefined)
   await restart()
   assert.equal((await call(args)).replayed, true)
   assert.equal((await call({})).stage, 2)
   const practice = await call(save(solve, second))
-  assert.equal(practice.path, 'Stats/Reviewed.md')
+  const q = await vault.read(practice.path, true)
+  assert.match(q.content, /screenshot\n\n!\[image\]\(data:image\/png/)
+  assert.match(q.content, /W3\.01/)
+  assert.doesNotMatch(q.content, /### Practice question/)
+  await vault.append(practice.path, 'Keep my edits', q.version)
+  await vault.move(practice.path, 'Stats/Reviewed.md')
   assert.equal(practice.stage, 3)
   assert.match(practice.skill, /Test myself/)
   const done = await call(
-    save(practice, { notes: 'My shortcut', difficulties: [{ difficulty: 'Count', test: 'How many?' }] }),
+    save(practice, {
+      ...practiceFields,
+      notes: 'My shortcut',
+      difficulties: [{ id: 'count', difficulty: 'Count', test: 'How many?' }],
+    }),
   )
   assert.equal(done.stage, 'complete')
   const final = (await vault.read(done.path, true)).content
   assert.match(final, /Keep my edits/)
   assert.match(final, /My shortcut/)
-  assert.match(final, /\| Count \| How many\? \|/)
+  assert.match(final, /\| Count \| How many\? <!-- difficulty-/)
   assert.match(final, /> \[!check\]- Check my answer\n> 10\/2 = 5/)
   assert.equal(final.match(/data:image/g).length, 1)
   assert.match(final, /\\frac\{S\}\{n\}/)
@@ -155,12 +171,14 @@ test('save scope, early formulas, explicit image file, pause and conflicting edi
     save(s, {
       ...first,
       formulas: second.formulas,
-      symbols: second.symbols,
+      action: 'early',
+      instruction: 'save only',
       screenshot: { base64: png, storage: 'file' },
     }),
   )
   assert.match((await vault.read(solve.path)).content, /!\[\[Q001-screenshot.png\]\]/)
-  const { practice, checked_answer, formulas, symbols, ...solution } = second
+  const { formulas, ...solution } = second
+  const advance = await call(save(solve, first))
   const update = vault.updateUnlocked.bind(vault)
   let once = true
   vault.updateUnlocked = async (p, c, v) => {
@@ -170,11 +188,11 @@ test('save scope, early formulas, explicit image file, pause and conflicting edi
     }
     return update(p, c, v)
   }
-  const testStage = await call(save(solve, { ...solution, pause: true }))
+  const testStage = await call(save(advance, { ...solution, pause: true }))
   assert.equal(testStage.stage, 3)
   assert.ok(!testStage.skill)
   assert.equal((await call({})).practice_saved, false)
-  const done = await call(save(testStage, { practice, checked_answer }))
+  const done = await call(save(testStage, practiceFields))
   const text = (await vault.read(done.path)).content
   assert.match(text, /Personal edit/)
   assert.equal(text.match(/\\frac/g).length, 1)
@@ -192,17 +210,17 @@ test('interruption resumes missing writes, pause and skill reuse work, two quest
     if (p.includes('Questions/')) throw new Error('interrupted')
     return create(p, c)
   }
-  await assert.rejects(call(save(s, first)), /interrupted/)
+  await assert.rejects(call(save(s, { ...first, action: 'early', instruction: 'save only' })), /interrupted/)
   vault.createUnlocked = create
   assert.equal((await call({})).stage, 1)
-  const solve = await call(save(s, { ...first, pause: true }))
+  const solve = await call(save(s, { ...first, pause: true, action: 'early', instruction: 'save only' }))
   assert.equal(solve.skill, undefined)
   assert.deepEqual(solve.written, [solve.path])
   assert.ok((await call({})).skill)
-  const test = await call(save(solve, second))
-  await call(save(test, {}))
+  const test = await call(save(await call(save(solve, first)), second))
+  await call(save(test, practiceFields))
   const next = await call({ ...startArgs, number: '2', question: 'Find the mean of 3 and 5.' })
-  assert.equal(next.skill, undefined)
+  assert.ok(next.skill)
   const nextSolve = await call(save(next, first))
   const nextTest = await call(save(nextSolve, second))
   assert.equal(nextTest.question_id, 'Q002')
@@ -214,4 +232,181 @@ test('interruption resumes missing writes, pause and skill reuse work, two quest
   const fallback = await call(startArgs, null)
   await assert.rejects(call({}, null), /valid study_id/)
   assert.equal((await call({ study_id: fallback.study_id }, null)).stage, 1)
+})
+
+test('Maths 2 question 3: complete weeks, private checkpoints, two writes and independent formula links', async (t) => {
+  const { vault, call, restart } = await fixture(t)
+  const folder = 'Mathematics/Weekly Syllabus/'
+  await vault.create(
+    folder + 'Week 1.md',
+    '| W1.05 | Matrices and their order |\n| W1.09 | Matrix multiplication |',
+  )
+  await vault.create(
+    folder + 'Week 2.md',
+    '| W2.12 | Pivot and free variables |\n| W2.16 | Consistency |\n| W2.17 | Solution count |\nCheck for contradictions first.',
+  )
+  await vault.create(folder + 'Week 10.md', '| W10.01 | Other |')
+  await vault.create('Mathematics/Formulas/formulas-bundle.md', '# Formula Index\n')
+  await vault.create('Mathematics/Patterns/pattern-bundle.md', '# Pattern Index\n')
+  const question = String.raw`Question 3 / 13, 1 mark. Let
+$$
+B=\begin{bmatrix}1&0\\0&1\\-1&0\end{bmatrix}
+$$
+and
+$$
+C=\begin{bmatrix}0&0\\-1&2\end{bmatrix}
+$$
+Which of the following options are true for a matrix A, such that AB=C?
+A. Such a matrix does not exist.
+B. There is a unique matrix A satisfying this property.
+C. There are infinitely many such matrices.
+D. A should be a 2 × 3 matrix.
+E. A should be a 3 × 2 matrix.`
+  const request = {
+    subject: 'Maths 2',
+    title: 'Matrix equation',
+    number: '3',
+    question,
+    has_screenshot: true,
+    attachment: { download_url: 'http://127.0.0.1:8765/private', file_id: 'image-3' },
+  }
+  const s = await call(request)
+  assert.match(s.image, /Missing/)
+  assert.equal(s.syllabus_pages.length, 2)
+  assert.match(s.syllabus_pages[1].content, /contradictions/)
+  assert.equal(s.other_topics[0].id, 'W10.01')
+  await assert.rejects(call({ ...request, question: question + ' changed' }), /Resume/)
+  for (const instruction of ['not done', 'are we done?', 'do not save', '“Done”', 'Done with practice']) {
+    await assert.rejects(call(save(s, { instruction })))
+  }
+  const multiplication = {
+    name: 'Matrix multiplication',
+    id: 'W1.09',
+    meaning: 'Pair a row with a column and add their products.',
+    rule: 'Each row entry needs a partner in the column.',
+    example: '2 times 3 plus 1 times 4 gives 10.',
+    example2: '5 times 1 plus 4 times negative 1 gives 1.',
+    clues: 'The product AB is given.',
+    memory: 'Pair, multiply, add.',
+    prerequisites: ['Negative numbers'],
+  }
+  const free = {
+    name: 'Pivot and free variables',
+    id: 'W2.12',
+    meaning: 'Once c is chosen, a must equal it.',
+    rule: 'Count choices, not changing letters.',
+    example: 'If c is 6, a must be 6.',
+    example2: 'If f is 2, d must be 1.',
+    memory: 'A free variable is a decision.',
+    clues: 'How many matrices work?',
+  }
+  const lesson = {
+    given: 'B and C are known.',
+    asked: 'Find the size and number of possible A matrices.',
+    clues: 'AB=C',
+    why: 'Every entry of the product must match C.',
+    concepts: [multiplication, free],
+    basics: [
+      {
+        name: 'Negative numbers',
+        meaning: 'Multiplying by negative one reverses the sign.',
+        purpose: 'The first column ends in minus one.',
+        example: '3 times negative one gives negative three.',
+        memory: 'Reverse the sign.',
+      },
+    ],
+    screenshot: { base64: png },
+  }
+  await call(save(s, { ...lesson, action: 'draft' }))
+  await restart()
+  assert.equal((await call({ study_id: s.study_id })).draft.concepts[1].meaning, free.meaning)
+  const solve = await call(save(s, { instruction: 'Done with concepts' }))
+  assert.deepEqual(solve.written, [])
+  assert.equal(
+    (await vault.inventory('Mathematics')).entries.some((e) => e.path.includes('Questions')),
+    false,
+  )
+  const product = {
+    name: 'Row by column',
+    concept: 'W1.09',
+    latex: 'c_{ij}=\\sum_{k=1}^n a_{ik}b_{kj}',
+    reading: 'C sub i j equals the sum as k goes from one to n of A sub i k times B sub k j.',
+    use: 'Find each entry of AB.',
+    conditions: 'The columns of A must equal the rows of B in count.',
+    limits: 'Different counts leave an entry without a partner.',
+    symbols: [{ symbol: '$\\sum$', pronunciation: 'sigma', meaning: 'Add the products.' }],
+  }
+  const rank = {
+    name: 'Independent choices',
+    concept: 'W2.12',
+    latex: 'u-r',
+    reading: 'The number of unknowns minus the rank.',
+    use: 'Count the choices after checking consistency.',
+    conditions: 'All equations can hold together.',
+    limits: 'Contradictory equations have no solution.',
+    symbols: [{ symbol: 'u', pronunciation: 'you', meaning: 'Number of unknowns' }],
+  }
+  const pattern = {
+    name: 'Missing left factor',
+    recognition: 'B and C are known. Which matrices A can give C?',
+    method:
+      'Match sizes, multiply each row by each column, check contradictions, then count independent choices.',
+    variation: 'If B is the identity of order two and C has one row (3,4), is A unique?',
+    variant: 'If B has one row (1,2) and C has one row (3,t), which t makes AB=C possible?',
+  }
+  const solution = {
+    reasoning: 'Choose c as 6. Then a must be 6 too. Choosing f remains a separate decision.',
+    formulas: [product, rank],
+    patterns: [pattern],
+    steps: [
+      'B has three rows and C has two rows, so A needs two rows of three entries.',
+      '$a(1)+b(0)+c(-1)=a-c=0$ so a equals c.',
+      '$a(0)+b(1)+c(0)=b=0$.',
+      '$d(1)+e(0)+f(-1)=d-f=-1$ so d equals f minus one.',
+      '$d(0)+e(1)+f(0)=e=2$.',
+      'Choose c and f independently. Each pair fixes a and d.',
+    ],
+    answer: 'C and D. Infinitely many matrices of size two by three.',
+    check: 'For all real c and f, c minus c is zero and f minus one minus f is negative one.',
+    memory: 'Match, multiply, compare.',
+    shortcut: 'Zeros remove terms.',
+    mistakes: 'Check consistency before counting choices.',
+  }
+  await assert.rejects(call(save(solve, { ...solution, instruction: 'Done with concepts' })), /active stage/)
+  await assert.rejects(
+    call(save(solve, { ...solution, patterns: [{ ...pattern, similar: 'P001' }] })),
+    /another saved/,
+  )
+  const practice = await call(save(solve, solution))
+  assert.equal(practice.written.length, 6)
+  const text = (await vault.read(practice.path, true)).content
+  assert.ok(text.includes(s.question))
+  assert.match(text, /1<br>2/)
+  assert.ok(text.includes(solution.reasoning))
+  assert.equal(text.match(/sigma/g).length, 1)
+  assert.ok(text.includes(solution.steps[3]))
+  assert.match(
+    (await vault.read('Mathematics/Formulas/formulas-bundle.md')).content,
+    /Independent choices.*W2\.12/,
+  )
+  const index = (await vault.read('Mathematics/Patterns/pattern-bundle.md')).content
+  assert.match(index, /> \|  \| If B/)
+  const difficulty = {
+    id: 'choice',
+    difficulty: 'Both a and c change.',
+    test: 'Can you pick a after choosing c?',
+  }
+  const finish = save(practice, {
+    difficulties: [difficulty, difficulty],
+    practice: 'Keep B and replace C with rows (3,4) and (2,5). Which of A through E hold?',
+    checked_answer: 'C and D. The two free choices remain.',
+    feedback: 'Correct.',
+  })
+  const done = await call(finish)
+  assert.deepEqual(done.written, [practice.path])
+  assert.equal((await call(finish)).replayed, true)
+  const saved = (await vault.read(done.path, true)).content
+  assert.equal(saved.match(/Can you pick/g).length, 1)
+  assert.match(saved, /> \[!check\]-/)
+  assert.equal((await vault.read('Mathematics/Patterns/pattern-bundle.md')).content, index)
 })
