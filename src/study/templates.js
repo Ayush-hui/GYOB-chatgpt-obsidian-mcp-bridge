@@ -59,7 +59,7 @@ export function concept(template, old, item, basic, s) {
       b.path !== item.path &&
       item.prerequisites?.some((n) => normalize(n) === normalize(b.name) || n === b.id),
   )
-  const prereqs = join(required.map((b) => link(b.path, b.name)))
+  const prereqs = join([...required.map((b) => link(b.path, b.name)), ...(item.known || [])])
   const text = fill(template, {
     'Basic concept': item.name,
     'Course concept': item.name,
@@ -93,7 +93,7 @@ export function concept(template, old, item, basic, s) {
       if (!cells[1] && item.id) cells[1] = item.id
       updated = cells.join(' | ')
     }
-    if (!basic) for (const b of required) updated = addCell(updated, 2, link(b.path, b.name))
+    if (!basic) for (const value of prereqs.split('<br>').filter(Boolean)) updated = addCell(updated, 2, value)
     result = old.replace(row, () => updated)
   } else result = append(old, body(intro))
   for (const part of parts.flatMap((p) => p.split(/(?=^### My confusion)/m))) {

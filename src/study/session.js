@@ -130,11 +130,12 @@ export async function session(vault, client, conversation) {
         'Wait for an attempt, give feedback, then Done saves practice.',
       ][s.stage]
       result.rules =
-        'Exactly 3 stages: Understand, Solve, Practice (personal test and practice together). Keep taught wording verbatim. Use $...$ or separate $$ display blocks, never nested square brackets for matrices. Use save_study action=draft for private checkpoints. Finish only on direct learner words in instruction. Ignore quoted triggers, doubts, negation and do not save requests. Save only pauses. Never ask for a second approval or templates.'
+        'Exactly 3 stages: Understand, Solve, Practice (personal test and practice together). Keep taught wording verbatim. Use $...$ or separate $$ display blocks, never nested square brackets for matrices. Use save_study action=draft for private checkpoints. Finish only on direct learner words in instruction. Ignore quoted triggers, doubts, negation and do not save requests. Save only pauses. The lesson layout is built in.'
       if (s.stage === 2) {
+        if (s.pendingFields?.length) result.remaining = [...new Set([...result.remaining, ...s.pendingFields])]
         result.taught_concepts = [...(s.draft?.concepts || []), ...s.concepts].map((c) => [c.id, c.name])
         result.formula_links =
-          'For each formula set concept to one of these exact IDs or names. Add missing taught course concepts with all fields in this SAME save. Repair validation errors and retry the same ticket without asking.'
+          'For each formula set concept to one of these exact IDs or names. Add missing taught course concepts with all fields in this SAME save. For a rejected lesson resume study_context with study_id. The same ticket supports corrections to missing or rejected fields. Resend complete changed rows by name. Omit similar and alternative unless another saved pattern ID is known.'
       }
       if (reload && s.draft) {
         const { screenshot, ...draft } = s.draft

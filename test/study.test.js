@@ -383,7 +383,12 @@ E. A should be a 3 × 2 matrix.`
     call(save(solve, { ...solution, patterns: [{ ...pattern, similar: 'P001' }] })),
     /another saved/,
   )
-  const practice = await call(save(solve, solution))
+  const retained = await call({ study_id: solve.study_id })
+  assert.equal(retained.stage, 2)
+  assert.deepEqual(retained.draft.steps, solution.steps)
+  assert.equal(retained.draft.instruction, undefined)
+  await assert.rejects(call(save(solve, { patterns: [pattern], instruction: 'Do not save' })), /direct finish/)
+  const practice = await call(save(solve, { patterns: [pattern] }))
   assert.equal(practice.written.length, 6)
   const text = (await vault.read(practice.path, true)).content
   assert.ok(text.includes(s.question))
@@ -430,10 +435,11 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
     download_url: 'https://oaisdmntprindiasocentral.blob.core.windows.net/question?sig=private',
     file_id: 'file-1', file_name: 'question.png', mime_type: 'image/png',
   }
+  const regional = { ...attachment, download_url: attachment.download_url.replace('indiasocentral', 'centralindia') }
   const original = globalThis.fetch
   let downloads = 0
   t.mock.method(globalThis, 'fetch', (url, opts) => {
-    if (String(url) !== attachment.download_url) return original(url, opts)
+    if (![attachment.download_url, regional.download_url].includes(String(url))) return original(url, opts)
     assert.equal(opts.redirect, 'error')
     downloads++
     return new Response(Buffer.from(png, 'base64'))
@@ -444,13 +450,23 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   const solve = await call(save(s, first))
   assert.deepEqual(solve.written, [])
   await restart()
-  const lesson = await call(save(solve, second))
+  await assert.rejects(call(save(solve, { ...second, screenshot: { base64: png, inbox_id: 'bad' } })), /one image source/)
+  await assert.rejects(call(save(solve, { ...second, screenshot: { inbox_id: 'bad' } })), /inbox_id/)
+  const bad = { ...second.formulas[0] }
+  delete bad.symbols
+  await assert.rejects(call(save(solve, { ...second, formulas: [bad] })), /symbols/)
+  await restart()
+  const resumed = await call({ study_id: s.study_id })
+  assert.match(resumed.image, /Held privately/)
+  assert.deepEqual(resumed.draft.steps, second.steps)
+  await assert.rejects(call(save(solve, {})), /corrected formulas/)
+  const lesson = await call(save(solve, { formulas: second.formulas }))
   const note = await vault.read(lesson.path, true)
   assert.ok(note.content.includes(png))
   assert.equal(downloads, 1)
   const next = await call({ ...startArgs, number: '2', title: 'Another mean', has_screenshot: true })
   const later = await call(save(next, first))
-  const saved = await call(save(later, { ...second, attachment }))
+  const saved = await call(save(later, { ...second, attachment: regional }))
   assert.ok((await vault.read(saved.path, true)).content.includes(png))
   await call(save(later, { ...second, attachment }))
   assert.equal(downloads, 2)
@@ -484,7 +500,7 @@ test('course aliases, later weeks and a formula-free proof survive resume', asyn
   assert.doesNotMatch(q.syllabus_pages[0].content, /W7/)
   assert.match(q.question, /\$n>1\$/)
   const idea = {
-    name: 'Counterexamples', meaning: 'One failure disproves a universal claim.',
+    name: 'Counterexamples', prerequisites: ['W7.01'], meaning: 'One failure disproves a universal claim.',
     rule: 'Check the premise and show the conclusion fails.', clues: 'All', memory: 'One exception is enough.',
     example: String.raw`All primes are odd fails because \(2\) is prime and even.`,
     example2: 'All rectangles are squares fails for a rectangle measuring two by three.',
@@ -497,12 +513,39 @@ test('course aliases, later weeks and a formula-free proof survive resume', asyn
   assert.deepEqual(resumed.draft.basics, [])
   assert.match(resumed.draft.concepts[0].example, /\$2\$/)
   const solve = await call(save(q, {}), 'proof')
-  const result = await call(save(solve, {
+  const lesson = {
     steps: ['Nine is odd.', 'Three times three is nine, so nine has a proper factor.'],
     answer: 'No.', check: 'Nine satisfies the premise and fails the conclusion.',
     memory: idea.memory, shortcut: 'Look for a small exception.', mistakes: 'One success cannot prove all.',
     patterns: [{ name: 'Disprove all', recognition: 'A claim covers every case.', method: idea.rule,
       variation: 'Is every multiple of three also even?', variant: 'Is every rectangle also a square?' }],
-  }), 'proof')
+  }
+  const labels = { ...lesson.patterns[0], recognition: 'Universal, counterexample, exception' }
+  await assert.rejects(call(save(solve, { ...lesson, patterns: [labels] }), 'proof'), /full sentence/)
+  const incomplete = { ...lesson.patterns[0], variant: 'Different examples using a longer list of similar assertions.' }
+  await assert.rejects(call(save(solve, { ...lesson, patterns: [incomplete] }), 'proof'), /direct question/)
+  for (const variant of ['Find.', 'What?', 'Find the answer.', 'Calculate the result.']) {
+    await assert.rejects(call(save(solve, { patterns: [{ ...incomplete, variant }] }), 'proof'), /direct question/)
+  }
+  const result = await call(save(solve, { patterns: lesson.patterns }), 'proof')
   assert.match((await vault.read(result.path)).content, /proper factor/)
+  assert.match((await vault.read('Logic/Concepts/Counterexamples.md')).content, /W7.01 · Proof/)
+  assert.equal(result.written.includes('Logic/Concepts/Proof.md'), false)
+})
+
+test('standalone tasks need substance without a fixed list of verbs', async () => {
+  const { checkLesson } = await import('../src/study/validation.js')
+  const pattern = { ...second.patterns[0], variation: 'Integrate x² from 0 to 1.', variant: 'Differentiate x³ at x=2.' }
+  assert.doesNotThrow(() => checkLesson(2, { ...second, patterns: [pattern] }))
+  pattern.variant = 'Prove every prime greater than two is odd'
+  assert.doesNotThrow(() => checkLesson(2, { ...second, patterns: [pattern] }))
+})
+
+test('a repeated course topic needs its exact week ID before writing', async (t) => {
+  const { vault, call } = await fixture(t)
+  await vault.create('Stats/Weekly Syllabus/Week 9.md', '| W9.02 | Mean |')
+  const solve = await call(save(await call(startArgs), first))
+  await assert.rejects(call(save(solve, second)), /exact syllabus ID/)
+  const done = await call(save(solve, { concepts: [{ ...first.concepts[0], id: 'W9.02' }] }))
+  assert.match((await vault.read(done.path)).content, /W9.02/)
 })

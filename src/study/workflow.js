@@ -5,7 +5,7 @@ import { attachmentBase64 } from '../attachment.js'
 import { sha256Hex } from '../config.js'
 import { session, normalize } from './session.js'
 import { templates, concept, question, indexEntry, stem, link } from './templates.js'
-import { studyTools, validate, checkStage } from './validation.js'
+import { studyTools, validate, checkStage, checkLesson } from './validation.js'
 
 const same = (a, b) => normalize(a) === normalize(b)
 const slug = (s) =>
@@ -168,7 +168,9 @@ async function prepare(vault, s, a, reserved) {
     const dir = folder(basic ? 'Basic Concepts' : 'Concepts')
     for (const item of a[kind] || []) {
       const topics = [...s.syllabus, ...(s.index || [])]
-      const match = topics.find((t) => (item.id ? t.id && same(t.id, item.id) : same(t.topic, item.name)))
+      const matches = basic ? [] : topics.filter((t) => item.id ? same(t.id, item.id) : same(t.topic, item.name))
+      if (matches.length > 1) throw new Error('Use the exact syllabus ID for ' + item.name)
+      const [match] = matches
       if (!basic && topics.length && !match) throw new Error('Choose a real syllabus ID for ' + item.name)
       if (!basic && item.week && match?.week && item.week.replace(/^week\s*/i, '') !== match.week)
         throw new Error('Check week for ' + item.name)
@@ -195,14 +197,23 @@ async function prepare(vault, s, a, reserved) {
     for (const ref of s.concepts) {
       const item = a.concepts?.find((c) => same(c.name, ref.name))
       if (item) {
+        const known = []
         for (const name of item.prerequisites || []) {
-          if (![...s.basics, ...s.concepts].some((c) => c !== ref && (same(c.name, name) || c.id === name)))
+          if ([...s.basics, ...s.concepts].some((c) => c !== ref && (same(c.name, name) || c.id === name))) continue
+          const matches = [...s.syllabus, ...(s.index || [])].filter((t) => same(t.id, name) || same(t.topic, name))
+          if (matches.length > 1) throw new Error('Use the exact prerequisite ID for ' + name)
+          const [topic] = matches
+          if (!topic || topic.id === ref.id)
             throw new Error('Unknown prerequisite for ' + ref.name + ': ' + name +
               '. Include the taught prerequisite as a full concept or basic in this save. Omit untaught links.')
+          const existing = one(paths.filter((p) => posix.dirname(p) === folder('Concepts') &&
+            same(stem(posix.basename(p)), safe(topic.topic))))
+          const priorId = existing && (await read(existing)).content.match(/^\| Week \| ID .*?\r?\n.*?\r?\n\| .*? \| (.*?) \|/m)?.[1]
+          known.push(priorId && same(priorId, topic.id) ? link(existing, topic.topic) : topic.id + ' · ' + topic.topic)
         }
         changes.set(
           ref.path,
-          concept(await template('concepts'), (await read(ref.path)).content, { ...item, ...ref }, false, s),
+          concept(await template('concepts'), (await read(ref.path)).content, { ...item, ...ref, known }, false, s),
         )
         continue
       }
@@ -281,7 +292,7 @@ async function prepare(vault, s, a, reserved) {
           if (!item[key]) continue
           const id = item[key].match(/^P\d+\b/)?.[0]
           if (!id || id === ref.id || !old.includes('| ' + id + ' | **'))
-            throw new Error('Compare only another saved pattern ID')
+            throw new Error('Compare only another saved pattern ID. Resend the complete pattern without similar and alternative')
         }
       } else if (!s.concepts.some((c) => same(c.name, item.concept) || (c.id && same(c.id, item.concept)))) {
         throw new Error(
@@ -434,11 +445,14 @@ async function commit(vault, inbox, store, s, a) {
 // Chat clients use both TeX and Markdown delimiters. Leave file and identity fields intact.
 function normalizeMath(record, depth = 0) {
   if (!record || typeof record !== 'object' || depth > 5) return
-  for (const [key, value] of Object.entries(record)) {
+  for (let [key, value] of Object.entries(record)) {
     if (['attachment', 'screenshot', 'latex', 'ticket', 'study_id', 'instruction'].includes(key)) continue
     if (typeof value !== 'string') {
       normalizeMath(value, depth + 1)
       continue
+    }
+    if (['feedback', 'checked_answer', 'confusion', 'notes'].includes(key)) {
+      value = value.replace(/^[ \t]*(?:learner|assistant|tutor|student):[ \t]*/gim, '')
     }
     record[key] = value
       .replace(/(?<!\\)\\\(([\s\S]*?)\\\)/g, (_, math) => '$' + math.trim() + '$')
@@ -455,6 +469,19 @@ function normalizeMath(record, depth = 0) {
 export async function study(name, a, { vault, inbox, client, conversation }) {
   const spec = studyTools.find((t) => t.name === name)
   normalizeMath(a)
+  // Isolate malformed lesson blocks. Control fields, attachments and unknown keys always fail closed.
+  const invalid = []
+  if (name === 'save_study' && a && typeof a === 'object') {
+    for (const key of ['concepts', 'basics', 'formulas', 'patterns', 'steps']) {
+      if (!Object.hasOwn(a, key)) continue
+      try {
+        validate(a[key], spec.properties[key], key)
+      } catch (error) {
+        invalid.push({ key, message: error.message })
+        delete a[key]
+      }
+    }
+  }
   validate(a, { ...spec, type: 'object' })
   return vault.locked(async () => {
     const store = await session(vault, client, conversation)
@@ -472,6 +499,7 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
       return store.response(current, a.reload || !a.question || !!current.draft)
     }
     const s = store.find(a.study_id)
+    if (invalid.length && (s.stage !== 2 || a.action === 'draft')) throw new Error(invalid[0].message)
     const prior = s.receipts.find((r) => r.ticket === a.ticket)
     if (prior)
       return {
@@ -495,8 +523,25 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
     const { instruction, action, pause, ticket, study_id, ...fields } = a
     const draft = mergeDraft(s.draft, fields)
     a = { ...draft, instruction, action, pause, ticket, study_id }
-    checkStage(s.stage, a, s.practice, action === 'draft')
     if (a.screenshot?.base64) validateImageBuffer(decodeBase64Image(a.screenshot.base64), a.screenshot.name)
+    // Save only lesson data, never the approval or IDs allocated during a failed write.
+    checkStage(s.stage, a, action === 'draft')
+    if (a.screenshot?.inbox_id) {
+      const { bytes } = await inbox.readBytes(a.screenshot.inbox_id)
+      validateImageBuffer(bytes, a.screenshot.name)
+    }
+    if (s.stage === 2 && action !== 'draft') {
+      s.pendingFields = [...new Set([
+        ...(s.pendingFields || []).filter((key) => !Object.hasOwn(fields, key)),
+        ...invalid.map(({ key }) => key),
+      ])]
+      s.draft = structuredClone(draft)
+      await store.save()
+      if (s.pendingFields.length)
+        throw new Error((invalid[0]?.message || 'Incomplete lesson') +
+          '. Other fields retained privately. Retry this ticket with corrected ' + s.pendingFields.join(', '))
+    }
+    checkLesson(s.stage, a, s.practice, action === 'draft')
     if (s.stage === 2 && action !== 'draft' && a.concepts?.some((c) => c.confusion) && !a.reasoning)
       throw new Error(
         'Include reasoning with the explanation and concrete example that resolved the learner’s confusion. Retry this ticket.',
@@ -529,6 +574,7 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
         )
       }
     }
+    delete s.pendingFields
     s.practice ||= !!a.practice
     s.receipts.push({ ticket: a.ticket, saved_stage: s.stage, written })
     if (a.action === 'early') {
@@ -552,7 +598,8 @@ function mergeDraft(previous, fields) {
     const rows = new Map()
     for (const row of [...(previous?.[key] || []), ...fields[key]]) {
       const id = normalize(row.name || row.id)
-      rows.set(id, { ...rows.get(id), ...row })
+      // A corrected pattern can intentionally drop an invalid comparison.
+      rows.set(id, key === 'patterns' ? row : { ...rows.get(id), ...row })
     }
     result[key] = [...rows.values()]
   }
