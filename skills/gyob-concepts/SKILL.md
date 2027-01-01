@@ -14,4 +14,4 @@ Use short, simple English. Assume no prior knowledge. Reuse this stage on follow
 
 **Done**, **update the vault** or a clear request to finish this stage means save now. No extra approval. A follow-up or “not done” stays here.
 
-Use the [save rules](../references/save.md). Fill question sections 01–05 and any formula already taught in 06. Update the course concepts and any basics covered. Report verified changes, then start [stage 2](../gyob-solution/SKILL.md) in the same reply unless asked to pause.
+Call `save_study` with the current ticket, given, asked, concepts, clues and why. Include any basics, screenshot, personal wording and formulas already taught. GYOB fills 01–05 and any early formula in 06 using the [save rules](../references/save.md). Report verified changes, then start [stage 2](../gyob-solution/SKILL.md) unless asked to pause.
