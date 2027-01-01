@@ -181,9 +181,11 @@ test('MCP discovery, authentication and argument validation', async () => {
     const ping = await rpc(baseUrl, `Bearer ${token}`, 'ping')
     assert.deepEqual(ping.json.result, {})
 
-    // 19 tools with annotations and _meta.securitySchemes
+    // All tools have annotations and _meta.securitySchemes
     const list = await rpc(baseUrl, `Bearer ${token}`, 'tools/list')
-    assert.equal(list.json.result.tools.length, 19)
+    assert.equal(list.json.result.tools.length, 21)
+    assert.equal(list.json.result.tools.find(t => t.name === 'study_context').annotations.readOnlyHint, true)
+    assert.equal(list.json.result.tools.find(t => t.name === 'save_study').annotations.readOnlyHint, false)
     for (const tool of list.json.result.tools) {
       assert.equal(typeof tool.annotations.readOnlyHint, 'boolean')
       assert.equal(typeof tool.annotations.destructiveHint, 'boolean')

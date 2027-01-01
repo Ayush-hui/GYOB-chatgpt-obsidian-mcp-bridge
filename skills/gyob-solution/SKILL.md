@@ -14,6 +14,6 @@ Keep the same question and subject. Use simple English.
 
 **Done**, **update the vault** or a clear request to finish this stage means save now. No extra approval. Stay here during questions or corrections.
 
-Use the [save rules](../references/save.md). Finish question sections 06–10 and the links at the top. Update the formula and pattern indexes and any new or corrected concepts or basics.
+Call `save_study` with the current ticket. Supply formulas, symbols, steps, answer, check, patterns, memory, shortcut, mistakes and any new concepts or basics. Include conditions, limits and exam-style variations. GYOB applies the [save rules](../references/save.md) to 06–10 and both indexes.
 
-Report verified changes. In the same reply, start [stage 3](../gyob-practice/SKILL.md) and save its initial test as part of this request unless asked to pause or save only the solution.
+In that same call include real difficulties and one same-pattern practice question with changed values and a privately checked answer. For “save only”, set pause and leave out the test. Report verified changes and start [stage 3](../gyob-practice/SKILL.md) unless paused.
