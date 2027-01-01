@@ -1,7 +1,8 @@
 import { validateImageBuffer, decodeBase64Image } from '../inbox.js'
 import { randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
-import { MAX_IMAGE_BYTES, sha256Hex } from '../config.js'
+import { attachmentBase64 } from '../attachment.js'
+import { sha256Hex } from '../config.js'
 import { session, normalize } from './session.js'
 import { templates, concept, question, indexEntry, stem, link } from './templates.js'
 import { studyTools, validate, checkStage } from './validation.js'
@@ -433,8 +434,8 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
       if (a.attachment && !current.imageSaved && !current.draft?.screenshot) {
         current.expectsImage = true
         try {
-          const image = await downloadImage(a.attachment.download_url)
-          current.draft = { ...current.draft, screenshot: { base64: image.toString('base64') } }
+          const base64 = await attachmentBase64(a.attachment)
+          current.draft = { ...current.draft, screenshot: { base64 } }
         } catch {
           /* The local upload fallback is returned without exposing signed URLs. */
         }
@@ -454,6 +455,14 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
         resume: 'Call study_context to resume. Do not submit this instruction again.',
       }
     if (s.ticket !== a.ticket || s.stage > 3) throw new Error('Resume the current study stage first')
+    if (a.attachment) {
+      if (a.screenshot?.base64 || a.screenshot?.inbox_id) throw new Error('Supply one image source')
+      if (s.imageSaved) throw new Error('Question image already saved. Use image for another screenshot.')
+      a.screenshot = { ...a.screenshot, base64: await attachmentBase64(a.attachment) }
+      delete a.attachment
+    } else if (s.draft?.screenshot && a.screenshot && !a.screenshot.base64 && !a.screenshot.inbox_id) {
+      a.screenshot = { ...s.draft.screenshot, ...a.screenshot }
+    }
     const { instruction, action, pause, ticket, study_id, ...fields } = a
     const draft = mergeDraft(s.draft, fields)
     a = { ...draft, instruction, action, pause, ticket, study_id }
@@ -521,31 +530,4 @@ function mergeDraft(previous, fields) {
     result[key] = [...rows.values()]
   }
   return result
-}
-
-async function downloadImage(raw) {
-  const url = new URL(raw)
-  if (
-    url.protocol !== 'https:' ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !/^(?:files\.oaiusercontent\.com|(?:[a-z0-9-]+\.)?usercontent\.openai\.com|(?:[a-z0-9-]+\.)?oaiusercontent\.com|chatgpt\.com)$/.test(
-      url.hostname,
-    )
-  )
-    throw new Error('Untrusted image source')
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) })
-  if (!response.ok || Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES)
-    throw new Error('Image unavailable')
-  const chunks = []
-  let size = 0
-  for await (const chunk of response.body) {
-    size += chunk.length
-    if (size > MAX_IMAGE_BYTES) throw new Error('Image too large')
-    chunks.push(chunk)
-  }
-  const bytes = Buffer.concat(chunks)
-  validateImageBuffer(bytes)
-  return bytes
 }
