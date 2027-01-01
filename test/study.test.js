@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { start } from '../src/server.js'
+import { start, TOOLS } from '../src/server.js'
 
 const startArgs = {
   subject: 'Stats',
@@ -93,9 +93,9 @@ async function fixture(t) {
     await new Promise((resolve) => server.close(resolve))
     await fs.rm(tmp, { recursive: true, force: true })
   })
-  async function call(args, chat = 'chat') {
+  async function call(args, chat = 'chat', tool) {
     const params = {
-      name: args.ticket ? 'save_study' : 'study_context',
+      name: tool || (args.ticket ? 'save_study' : 'study_context'),
       arguments: args,
       _meta: { 'openai/session': chat },
     }
@@ -409,4 +409,49 @@ E. A should be a 3 × 2 matrix.`
   assert.equal(saved.match(/Can you pick/g).length, 1)
   assert.match(saved, /> \[!check\]-/)
   assert.equal((await vault.read('Mathematics/Patterns/pattern-bundle.md')).content, index)
+})
+
+test('chat file inputs support private capture, later lesson saves and ordinary image writes', async (t) => {
+  for (const name of ['study_context', 'save_study', 'image']) {
+    const tool = TOOLS.find((item) => item.name === name)
+    assert.deepEqual(tool._meta['openai/fileParams'], ['attachment'])
+    const schema = tool.inputSchema.properties.attachment
+    assert.deepEqual(Object.keys(schema.properties).sort(), ['download_url', 'file_id', 'file_name', 'mime_type'])
+    assert.deepEqual(schema.required, ['download_url', 'file_id'])
+  }
+  const { call, vault, restart } = await fixture(t)
+  const attachment = {
+    download_url: 'https://oaisdmntprindiasocentral.blob.core.windows.net/question?sig=private',
+    file_id: 'file-1', file_name: 'question.png', mime_type: 'image/png',
+  }
+  const original = globalThis.fetch
+  let downloads = 0
+  t.mock.method(globalThis, 'fetch', (url, opts) => {
+    if (String(url) !== attachment.download_url) return original(url, opts)
+    assert.equal(opts.redirect, 'error')
+    downloads++
+    return new Response(Buffer.from(png, 'base64'))
+  })
+  const s = await call({ ...startArgs, attachment })
+  assert.match(s.image, /Held privately/)
+  assert.doesNotMatch(JSON.stringify(s), /sig=|iVBOR/)
+  const solve = await call(save(s, first))
+  assert.deepEqual(solve.written, [])
+  await restart()
+  const lesson = await call(save(solve, second))
+  const note = await vault.read(lesson.path, true)
+  assert.ok(note.content.includes(png))
+  assert.equal(downloads, 1)
+  const next = await call({ ...startArgs, number: '2', title: 'Another mean', has_screenshot: true })
+  const later = await call(save(next, first))
+  const saved = await call(save(later, { ...second, attachment }))
+  assert.ok((await vault.read(saved.path, true)).content.includes(png))
+  await call(save(later, { ...second, attachment }))
+  assert.equal(downloads, 2)
+  const args = { note: lesson.path, expected_version: note.version, attachment }
+  await assert.rejects(call({ ...args, base64: png }, 'chat', 'image'), /one image source/)
+  await assert.rejects(call({ ...args, attachment: { ...attachment, download_url: 'https://localhost/private' } }, 'chat', 'image'), /Image unavailable/)
+  await call(args, 'chat', 'image')
+  assert.equal(downloads, 3)
+  assert.equal((await vault.inventory()).entries.filter(e => e.type === 'attachment').length, 0)
 })

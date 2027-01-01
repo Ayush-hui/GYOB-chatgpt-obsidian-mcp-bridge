@@ -150,11 +150,13 @@ Read the plan. Ask for changes or say **Go ahead**. Open the saved note in Obsid
 
 ### Keep the screenshot with the answer
 
-1. Open [Upload](http://127.0.0.1:8765/upload) on your PC.
-2. Paste or drop a PNG, JPEG, GIF or WebP.
-3. Ask in chat
+Paste the screenshot once in ChatGPT. You can ask to save it later in the same chat.
 
-> Put my uploaded screenshot right below the line `## Question` in Questions/Mean.md.
+> Put my earlier screenshot right below the line `## Question` in Questions/Mean.md.
+
+For study questions, GYOB holds the picture in your private draft until you save the lesson. For other notes, ChatGPT can include a relevant earlier picture when you ask it to save. Pasting alone never writes a note.
+
+ChatGPT must share the actual file with GYOB. If it can't, use [Upload](http://127.0.0.1:8765/upload) as a backup. After upgrading, choose **Refresh tools** in the GYOB app settings.
 
 Use the exact line once in the note. Leave out the location to add the image at the end.
 

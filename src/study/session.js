@@ -144,7 +144,7 @@ export async function session(vault, client, conversation) {
           ? 'Saved'
           : s.draft?.screenshot
             ? 'Held privately'
-            : 'Missing. Offer local /upload once and pass screenshot.inbox_id.'
+            : 'Missing. Retry study_context with study_id and the original chat attachment, or pass it to save_study. Only offer local /upload if ChatGPT cannot share the file.'
       if (reload || delivered[name] !== sha256Hex(skill)) result.skill = skill
       delivered[name] = sha256Hex(skill)
       if (s.stage === 3) result.practice_saved = !!s.practice
