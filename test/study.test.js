@@ -447,6 +447,8 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   const s = await call({ ...startArgs, attachment })
   assert.match(s.image, /Held privately/)
   assert.doesNotMatch(JSON.stringify(s), /sig=|iVBOR/)
+  const supplement = 'Use the table in part one. Complete the blank: total = ___ times count. Enter a number only.'
+  await call(save(s, { action: 'draft', data: supplement }))
   const solve = await call(save(s, first))
   assert.deepEqual(solve.written, [])
   await restart()
@@ -463,6 +465,7 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   await assert.rejects(call(save(solve, {})), /corrected formulas/)
   const lesson = await call(save(solve, { formulas: second.formulas }))
   const note = await vault.read(lesson.path, true)
+  assert.equal(note.content.split('## 02')[0].split(supplement).length, 2)
   assert.ok(note.content.includes(png))
   assert.ok(note.content.includes(first.concepts[0].example))
   assert.ok(!note.content.includes(reasoning))
@@ -524,13 +527,15 @@ test('course aliases, later weeks and a formula-free proof survive resume', asyn
       variation: 'Is every multiple of three also even?', variant: 'Is every rectangle also a square?' }],
   }
   const labels = { ...lesson.patterns[0], recognition: 'Universal, counterexample, exception' }
-  await assert.rejects(call(save(solve, { ...lesson, patterns: [labels] }), 'proof'), /full sentence/)
+
   const incomplete = { ...lesson.patterns[0], variant: 'Different examples using a longer list of similar assertions.' }
   await assert.rejects(call(save(solve, { ...lesson, patterns: [incomplete] }), 'proof'), /direct question/)
-  for (const variant of ['Find.', 'What?', 'Find the answer.', 'Calculate the result.']) {
+  for (const variant of ['Find.', 'What?', 'Find the answer.', 'Calculate the result.', 'Use different numbers in the original question.']) {
     await assert.rejects(call(save(solve, { patterns: [{ ...incomplete, variant }] }), 'proof'), /direct question/)
   }
-  const result = await call(save(solve, { patterns: lesson.patterns }), 'proof')
+  const result = await call(save(solve, { patterns: [labels] }), 'proof')
+  const index = (await vault.read('Logic/Patterns/Pattern Index.md')).content
+  assert.ok(index.includes(labels.recognition + '. ' + facts.why))
   assert.match((await vault.read(result.path)).content, /proper factor/)
   assert.match((await vault.read('Logic/Concepts/Counterexamples.md')).content, /W7.01 · Proof/)
   assert.equal(result.written.includes('Logic/Concepts/Proof.md'), false)
@@ -548,6 +553,9 @@ test('a repeated course topic needs its exact week ID before writing', async (t)
   const { vault, call } = await fixture(t)
   await vault.create('Stats/Weekly Syllabus/Week 9.md', '| W9.02 | Mean |')
   const solve = await call(save(await call(startArgs), first))
+  const concepts = ['W3.01', 'W9.02'].map((id) => ({ ...first.concepts[0], id }))
+  await assert.rejects(call(save(solve, { ...second, concepts })), /distinct names/)
+  assert.equal((await call({ study_id: solve.study_id })).draft.concepts[0].id, undefined)
   await assert.rejects(call(save(solve, second)), /exact syllabus ID/)
   const done = await call(save(solve, { concepts: [{ ...first.concepts[0], id: 'W9.02' }] }))
   assert.match((await vault.read(done.path)).content, /W9.02/)

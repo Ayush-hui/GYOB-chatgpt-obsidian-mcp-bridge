@@ -61,7 +61,11 @@ export const studyTools = [
     },
     required: [],
     properties: {
-      ...fields('study_id subject question title exam year number topic'),
+      ...fields('study_id subject title exam year number topic'),
+      question: {
+        ...text,
+        description: 'Full transcription in source order. Keep all panels, shared setup, references, tables, given working with every blank, options, marks and answer format. Preserve the whole prompt even when solving one part. Exclude grading and site controls.',
+      },
       attachment: attachmentSchema,
       has_screenshot: { type: 'boolean' },
       weeks: { type: 'array', items: { type: 'integer' }, minItems: 1, maxItems: 12 },
@@ -75,7 +79,8 @@ export const studyTools = [
     annotations: { ...hints, title: 'Save this study stage', readOnlyHint: false, idempotentHint: true },
     required: ['study_id', 'ticket'],
     properties: {
-      ...fields('study_id ticket data given asked clues why notes practice checked_answer'),
+      ...fields('study_id ticket given asked clues why notes practice checked_answer'),
+      data: { ...text, description: 'Only material missing from the original transcription, such as a shared table or unfinished derivation. No repeated text or answers.' },
       pause: { type: 'boolean' },
       action: { enum: ['draft', 'finish', 'early'] },
       ...fields('instruction feedback'),
@@ -188,16 +193,14 @@ export function checkLesson(stage, a, hasPractice, draft) {
     if (c.example.trim().toLowerCase() === c.example2.trim().toLowerCase()) throw new Error('Give two different worked examples for ' + c.name)
   }
   for (const p of a.patterns || []) {
-    const clues = p.recognition.split(/[,;]/)
-    if (clues.length >= 3 && clues.every((part) => part.trim().split(/\s+/).length <= 3))
-      throw new Error('For ' + p.name + ', explain how the clues point to the method in a full sentence, not a list.')
-
     if (
       p.variant.trim().toLowerCase() === p.variation.trim().toLowerCase() ||
       [p.variant, p.variation].some((v) => {
         const words = v.match(/[\p{L}\p{N}]+/gu) || []
         const task = v.trim()
         if (words.length < 3) return true
+        if (/\b(?:original|previous|above|same)\s+(?:question|problem|example|exercise|data|values)\b/i.test(task) &&
+          /\b(?:different|change|replace|modify|vary|repeat|swap|instead|new)\b/i.test(task)) return true
         if (/^(?:\w+\s+){1,3}(?:answer|result|value|solution|question|problem)[.?!]*$/i.test(task) &&
           !/[\d$=]/.test(task)) return true
         return /^(?:different|changed|another|same|similar|variation of)\b[^?？.!]*[.]?$/i.test(task)

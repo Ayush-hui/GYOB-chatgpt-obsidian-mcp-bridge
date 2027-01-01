@@ -303,7 +303,13 @@ async function prepare(vault, s, a, reserved) {
             ') or include the missing taught concept in concepts in this same call. Retry this ticket now.',
         )
       }
-      pending.push({ kind, item: { ...item, ...ref } })
+      const entry = { ...item, ...ref }
+      if (pattern && a.why && a.patterns.length === 1) {
+        const clues = entry.recognition.split(/[,;]/)
+        if (clues.length >= 3 && clues.every((part) => part.trim().split(/\s+/).length <= 3))
+          entry.recognition = 'Look for these clues: ' + entry.recognition.replace(/[. ]+$/, '') + '. ' + a.why
+      }
+      pending.push({ kind, item: entry })
     }
   }
   for (const { kind, item } of pending) {
@@ -599,6 +605,16 @@ function mergeDraft(previous, fields) {
     if (!fields[key]) continue
     if (!fields[key].length) continue
     const rows = new Map()
+    if (key === 'concepts') {
+      const seen = new Map()
+      for (const row of fields.concepts) {
+        const name = normalize(row.name)
+        const other = seen.get(name)
+        if (other && JSON.stringify(other) !== JSON.stringify(row))
+          throw new Error('Give different course topics distinct names and IDs, or combine repeated entries for ' + row.name)
+        seen.set(name, row)
+      }
+    }
     for (const row of [...(previous?.[key] || []), ...fields[key]]) {
       const id = normalize(row.name || row.id)
       // A corrected pattern can intentionally drop an invalid comparison.

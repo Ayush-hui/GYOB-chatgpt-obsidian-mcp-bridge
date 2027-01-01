@@ -125,7 +125,7 @@ export async function session(vault, client, conversation) {
       result.remaining = result.required_fields.lesson.filter((key) => !s.draft?.[key]?.length)
       result.stop = [
         '',
-        'Question first. Wait before prerequisites, then one concept at a time. Done advances without writing.',
+        'Check the transcription against the original. Include any missing setup or instructions in data. Question first. Wait before prerequisites, then one concept at a time. Done advances without writing.',
         'Explain every step and wait. Done saves the lesson. Omit all practice fields including difficulties and feedback.',
         'Wait for an attempt, give feedback, then Done saves practice.',
       ][s.stage]
