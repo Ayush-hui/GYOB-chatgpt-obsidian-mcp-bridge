@@ -36,18 +36,27 @@ async function inventory(vault, folder = '') {
 const pageCache = new Map()
 
 async function begin(vault, store, a) {
-  if (!a.question) return store.find(a.study_id)
-  if (a.study_id || !a.title) throw new Error('Start with a short title and no study_id')
+  const current = a.question ? null : store.find(a.study_id)
+  if (current && !a.weeks) return current
+  if (current) a.subject = current.subject
+  if (!current && (a.study_id || !a.title)) throw new Error('Start with a short title and no study_id')
   const all = await inventory(vault)
   const folders = all.filter((e) => e.type === 'folder').map((e) => e.path)
   const subjects = folders.filter((f) => /\/(?:weekly )?syllabus$/i.test(f)).map(posix.dirname)
-  if (/^math(?:s|ematics)?\s*(?:2|ii)$/i.test(a.subject) && !folders.some((f) => same(f, a.subject)))
-    a.subject = 'Mathematics'
+  if (a.subject && !folders.some((f) => same(posix.basename(f), a.subject))) {
+    const aliases = [
+      [/^math(?:s|ematics)?\s*(?:2|ii)$/i, /^(maths?|mathematics)$/i],
+      [/^stat(?:s|istics)?\s*(?:2|ii)$/i, /^(stats|statistics)$/i],
+    ]
+    const alias = aliases.find(([course]) => course.test(a.subject))?.[1]
+    if (alias) a.subject = one(subjects.filter((f) => alias.test(posix.basename(f)))) || a.subject
+  }
   const subject = a.subject
     ? folders.find((f) => same(f, a.subject)) ||
       one(folders.filter((f) => same(posix.basename(f), a.subject)))
     : one(subjects)
   if (!subject || /[#^|[\]]/.test(subject)) throw new Error('Choose a subject folder: ' + subjects.join(', '))
+  const weeks = a.weeks || []
   const syllabus = folders.find(
     (f) => posix.dirname(f) === subject && /^(weekly )?syllabus$/i.test(posix.basename(f)),
   )
@@ -57,7 +66,6 @@ async function begin(vault, store, a) {
       e.path.startsWith(subject + '/') &&
       (e.path.startsWith(syllabus + '/') || /\/(?:weekly )?syllabus\.md$/i.test(e.path)),
   )
-  const weeks = a.weeks || (/mathematics$/i.test(subject) ? [1, 2] : [])
   const matches = []
   const index = []
   const pages = []
@@ -73,15 +81,19 @@ async function begin(vault, store, a) {
     for (const line of pageCache.get(cacheKey)) {
       week = line.match(/^#+\s*week\s*(\d+)/i)?.[1] || week
       const row = line.match(/^\|\s*(W\d+\.\d+)\s*\|\s*([^|]+?)\s*\|/i)
-      const active = !week || !weeks.length || weeks.includes(Number(week))
+      const rowWeek = row ? row[1].slice(1).split('.')[0] : week
+      const active = !rowWeek || !weeks.length || weeks.includes(Number(rowWeek))
       if (active) selected.push(line)
-      if (row) (active ? matches : index).push({ week, id: row[1], topic: row[2] })
+      if (row) (active ? matches : index).push({ week: rowWeek, id: row[1], topic: row[2] })
     }
     if (selected.length) pages.push({ path: file.path, content: selected.join('\n') })
   }
-  const s = store.start(a, subject, matches)
+  const s = current || store.start(a, subject, matches)
   s.syllabus = matches
-  s.pages = pages
+  // Keep large courses compact. Unindexed pages are the only source for their topics.
+  s.pages = !weeks.length && pages.length > 3
+    ? pages.filter((p) => !/^\|\s*W\d+\.\d+\s*\|/im.test(p.content))
+    : pages
   s.index = index
   return s
 }
@@ -155,8 +167,9 @@ async function prepare(vault, s, a, reserved) {
     const basic = kind === 'basics'
     const dir = folder(basic ? 'Basic Concepts' : 'Concepts')
     for (const item of a[kind] || []) {
-      const match = s.syllabus.find((t) => (item.id ? t.id && same(t.id, item.id) : same(t.topic, item.name)))
-      if (!basic && s.syllabus.length && !match) throw new Error('Choose a real syllabus ID for ' + item.name)
+      const topics = [...s.syllabus, ...(s.index || [])]
+      const match = topics.find((t) => (item.id ? t.id && same(t.id, item.id) : same(t.topic, item.name)))
+      if (!basic && topics.length && !match) throw new Error('Choose a real syllabus ID for ' + item.name)
       if (!basic && item.week && match?.week && item.week.replace(/^week\s*/i, '') !== match.week)
         throw new Error('Check week for ' + item.name)
       const key = safe(item.name)
@@ -184,7 +197,8 @@ async function prepare(vault, s, a, reserved) {
       if (item) {
         for (const name of item.prerequisites || []) {
           if (![...s.basics, ...s.concepts].some((c) => c !== ref && (same(c.name, name) || c.id === name)))
-            throw new Error('Unknown prerequisite for ' + ref.name + ': ' + name)
+            throw new Error('Unknown prerequisite for ' + ref.name + ': ' + name +
+              '. Include the taught prerequisite as a full concept or basic in this save. Omit untaught links.')
         }
         changes.set(
           ref.path,
@@ -417,16 +431,31 @@ async function commit(vault, inbox, store, s, a) {
   return written
 }
 
+// Chat clients use both TeX and Markdown delimiters. Leave file and identity fields intact.
+function normalizeMath(record, depth = 0) {
+  if (!record || typeof record !== 'object' || depth > 5) return
+  for (const [key, value] of Object.entries(record)) {
+    if (['attachment', 'screenshot', 'latex', 'ticket', 'study_id', 'instruction'].includes(key)) continue
+    if (typeof value !== 'string') {
+      normalizeMath(value, depth + 1)
+      continue
+    }
+    record[key] = value
+      .replace(/(?<!\\)\\\(([\s\S]*?)\\\)/g, (_, math) => '$' + math.trim() + '$')
+      .replace(/(?<!\\)\\\[([\s\S]*?)\\\]/g, (_, math) => '$$' + math.trim() + '$$')
+    if (['question', 'practice', 'feedback', 'checked_answer'].includes(key)) {
+      record[key] = record[key]
+        .replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '\n\n$$\n' + math.trim() + '\n$$\n\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    }
+  }
+}
+
 export async function study(name, a, { vault, inbox, client, conversation }) {
   const spec = studyTools.find((t) => t.name === name)
+  normalizeMath(a)
   validate(a, { ...spec, type: 'object' })
-  for (const key of ['question', 'practice', 'feedback', 'checked_answer']) {
-    if (!a[key]) continue
-    a[key] = a[key]
-      .replace(/\$\$([\s\S]*?)\$\$/g, (_, math) => '\n\n$$\n' + math.trim() + '\n$$\n\n')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
-  }
   return vault.locked(async () => {
     const store = await session(vault, client, conversation)
     if (name === 'study_context') {
@@ -472,8 +501,6 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
       throw new Error(
         'Include reasoning with the explanation and concrete example that resolved the learner’s confusion. Retry this ticket.',
       )
-    if (s.stage === 2 && a.patterns && /\\begin\{[bp]?matrix\}/.test(s.question) && !a.formulas?.length)
-      throw new Error('Include the taught matrix formulas with their symbols and readings')
     if (action === 'draft') {
       s.draft = draft
       return store.response(s)
