@@ -452,9 +452,10 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   await restart()
   await assert.rejects(call(save(solve, { ...second, screenshot: { base64: png, inbox_id: 'bad' } })), /one image source/)
   await assert.rejects(call(save(solve, { ...second, screenshot: { inbox_id: 'bad' } })), /inbox_id/)
+  const { reasoning, ...withoutRepeat } = second
   const bad = { ...second.formulas[0] }
   delete bad.symbols
-  await assert.rejects(call(save(solve, { ...second, formulas: [bad] })), /symbols/)
+  await assert.rejects(call(save(solve, { ...withoutRepeat, formulas: [bad] })), /symbols/)
   await restart()
   const resumed = await call({ study_id: s.study_id })
   assert.match(resumed.image, /Held privately/)
@@ -463,6 +464,8 @@ test('chat file inputs support private capture, later lesson saves and ordinary 
   const lesson = await call(save(solve, { formulas: second.formulas }))
   const note = await vault.read(lesson.path, true)
   assert.ok(note.content.includes(png))
+  assert.ok(note.content.includes(first.concepts[0].example))
+  assert.ok(!note.content.includes(reasoning))
   assert.equal(downloads, 1)
   const next = await call({ ...startArgs, number: '2', title: 'Another mean', has_screenshot: true })
   const later = await call(save(next, first))

@@ -542,10 +542,13 @@ export async function study(name, a, { vault, inbox, client, conversation }) {
           '. Other fields retained privately. Retry this ticket with corrected ' + s.pendingFields.join(', '))
     }
     checkLesson(s.stage, a, s.practice, action === 'draft')
-    if (s.stage === 2 && action !== 'draft' && a.concepts?.some((c) => c.confusion) && !a.reasoning)
-      throw new Error(
-        'Include reasoning with the explanation and concrete example that resolved the learner’s confusion. Retry this ticket.',
-      )
+    // Reuse what was taught instead of requiring the same explanation twice.
+    if (s.stage === 2 && action !== 'draft' && !a.reasoning) {
+      const explanations = (a.concepts || []).filter((c) => c.confusion)
+        .flatMap((c) => [c.meaning, c.example])
+        .filter((part) => !a.steps.some((step) => step.includes(part)))
+      a.reasoning = [...new Set(explanations)].join('\n\n')
+    }
     if (action === 'draft') {
       s.draft = draft
       return store.response(s)
