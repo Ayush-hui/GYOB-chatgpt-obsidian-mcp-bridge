@@ -526,7 +526,7 @@ test('course aliases, later weeks and a formula-free proof survive resume', asyn
     patterns: [{ name: 'Disprove all', recognition: 'A claim covers every case.', method: idea.rule,
       variation: 'Is every multiple of three also even?', variant: 'Is every rectangle also a square?' }],
   }
-  const labels = { ...lesson.patterns[0], recognition: 'Universal, counterexample, exception' }
+  const labels = { ...lesson.patterns[0], recognition: 'Universal, counterexample, a single exception to a claim' }
 
   const incomplete = { ...lesson.patterns[0], variant: 'Different examples using a longer list of similar assertions.' }
   await assert.rejects(call(save(solve, { ...lesson, patterns: [incomplete] }), 'proof'), /direct question/)

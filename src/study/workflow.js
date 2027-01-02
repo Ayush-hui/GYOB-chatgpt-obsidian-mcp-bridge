@@ -305,8 +305,9 @@ async function prepare(vault, s, a, reserved) {
       }
       const entry = { ...item, ...ref }
       if (pattern && a.why && a.patterns.length === 1) {
-        const clues = entry.recognition.split(/[,;]/)
-        if (clues.length >= 3 && clues.every((part) => part.trim().split(/\s+/).length <= 3))
+        const clues = entry.recognition.split(/[,;]\s+/)
+        if (clues.length >= 3 && !entry.recognition.includes(a.why) &&
+          (clues.every((part) => part.trim().split(/\s+/).length <= 3) || !/[.!?]$/.test(entry.recognition.trim())))
           entry.recognition = 'Look for these clues: ' + entry.recognition.replace(/[. ]+$/, '') + '. ' + a.why
       }
       pending.push({ kind, item: entry })
