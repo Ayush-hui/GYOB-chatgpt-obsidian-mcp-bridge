@@ -47,6 +47,7 @@ export function createActivity(vault, tools) {
         const event = { time, tool, write: writes.get(tool), skill, error, ms: Math.max(0, time - start) }
         await fs.appendFile(path.join(dir, today + '.jsonl'), JSON.stringify(event) + '\n', { mode: 0o600 })
       } catch {
+        lastCleanup = undefined
         lost = true // Storage failures must never change MCP responses.
       }
     },
