@@ -994,3 +994,36 @@ test('Inline screenshots, safe placement, compact edits, moves and size limits',
       assert.deepEqual((await fs.readdir(ctx.root, { recursive: true })).sort(), ['Big.md', 'Fence.md', 'Moved.md', 'Unit'])
     }
   }))
+
+test('Dashboard records real calls without exposing arguments or serving activity through the tunnel', () =>
+  withServer(async ctx => {
+    const call = callTool(ctx)
+    await call('list')
+    await call('create', { path: 'Private.md', content: 'secret note' })
+    await rpc(ctx.baseUrl, 'Bearer ' + ctx.token, 'tools/call', { name: 'read', arguments: { path: 'Missing.md' } })
+    const page = await fetch(ctx.baseUrl)
+    const html = await page.text()
+    assert.match(page.headers.get('content-security-policy'), /script-src 'nonce-/)
+    assert.doesNotMatch(html, /Private\.md|secret note|Missing\.md|Sample data/)
+    const { events } = JSON.parse(html.match(/const snapshot = (.*)/)[1])
+    assert.deepEqual(events.map(e => [e.tool, e.write, !!e.error]), [
+      ['list', false, false], ['create', true, false], ['read', false, true],
+    ])
+    assert.ok(events.every(e => e.time && e.ms >= 0 && !e.skill))
+    assert.equal((await fetch(ctx.baseUrl, { headers: { 'x-forwarded-for': '203.0.113.1' } })).status, 403)
+  }))
+
+test('Activity storage recovers without interrupting MCP or hiding later calls', () =>
+  withServer(async ctx => {
+    const file = path.join(ctx.dataDir, 'activity')
+    await fs.writeFile(file, 'obstructed')
+    const call = callTool(ctx)
+    await call('list')
+    await fs.unlink(file)
+    await call('list')
+    const html = await (await fetch(ctx.baseUrl)).text()
+    const snapshot = JSON.parse(html.match(/const snapshot = (.*)/)[1])
+    assert.equal(snapshot.available, true)
+    assert.equal(snapshot.incomplete, true)
+    assert.equal(snapshot.events.length, 1)
+  }))

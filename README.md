@@ -28,7 +28,11 @@
 
 ---
 
-> **Already running?** Copy the **Public MCP URL** from your [dashboard](http://127.0.0.1:8765/) and [connect ChatGPT](#connect). Start only one copy.
+> **Already running?** Copy the **Public MCP URL** from **Connection** on your [dashboard](http://127.0.0.1:8765/) and [connect ChatGPT](#connect). Start only one copy.
+
+The local **Overview** shows the last 24 hours, 7, 30 or 90 days of recorded MCP calls for this vault. Reload for new activity. Switch between requests, total processing time and failures. Select a chart point, tool or failure count to inspect history. Skills count observed instruction deliveries only. GYOB cannot see whether ChatGPT followed them.
+
+Daily files in the bridge data folder store completion times, tool and delivered skill names, read/write status, durations and broad failure categories. Recording starts with this version. Older days expire on dashboard access or activity after the 90-day window.
 
 <a id="setup"></a>
 
@@ -138,7 +142,7 @@ For a screenshot, GYOB asks ChatGPT to keep the full setup, blanks and answer in
 
 If a lesson needs a correction, GYOB keeps the accepted fields private. ChatGPT can retry the same step without starting over.
 
-ChatGPT can ask before running a tool. GYOB adds no dashboard approval. It keeps the lesson blocks ChatGPT sends, including draft images, in its local data folder. It cannot read the rest of your chat. If the image is missing, paste it on the local **Screenshot Upload** page and tell ChatGPT which file to use.
+ChatGPT can ask before running a tool. GYOB adds no dashboard approval. It keeps the lesson blocks ChatGPT sends, including draft images, in its local data folder. It cannot read the rest of your chat. If the image is missing, paste it on the local [Screenshot Upload](http://127.0.0.1:8765/upload) page (use your bridge port) and tell ChatGPT which file to use.
 
 **If a lesson skips ahead**, add this to your ChatGPT Project instructions.
 

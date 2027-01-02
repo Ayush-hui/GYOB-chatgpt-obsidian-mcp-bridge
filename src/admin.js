@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import {
   escapeHtml,
   isLocalAdminRequest,
@@ -5,6 +6,8 @@ import {
   MAX_REQUEST_BYTES,
   randomToken,
 } from './config.js'
+
+const dashboard = readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8')
 
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
@@ -37,7 +40,7 @@ export function buildCsp(nonce, { formActionOrigins = [] } = {}) {
     const clean = sanitizeOrigin(origin)
     if (clean && !formAction.includes(clean)) formAction.push(clean)
   }
-  return `default-src 'none'; script-src ${scriptSrc}; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action ${formAction.join(' ')}; frame-ancestors 'none'; base-uri 'none'`
+  return `default-src 'none'; script-src ${scriptSrc}; style-src 'unsafe-inline'; font-src data:; img-src 'self' data: blob:; connect-src 'self'; form-action ${formAction.join(' ')}; frame-ancestors 'none'; base-uri 'none'`
 }
 
 function sendHtml(res, status, html, nonce = null, cspOptions = {}) {
@@ -206,7 +209,7 @@ function pageShell(title, body, nonce = null) {
 </html>`
 }
 
-export function createAdminHandler({ vault, auth, inbox, getLocalUrl }) {
+export function createAdminHandler({ vault, auth, inbox, getLocalUrl, activity }) {
   // Per-page CSRF tokens for local upload/inbox pages (bounded, TTL-limited, multi-use per page lifetime).
   const pageTokens = new Map()
   const PAGE_TOKEN_TTL_MS = 60 * 60 * 1000
@@ -305,30 +308,18 @@ export function createAdminHandler({ vault, auth, inbox, getLocalUrl }) {
 
     // GET / (local dashboard)
     if (pathname === '/' && req.method === 'GET') {
-      const items = await inbox.list()
+      const nonce = randomToken(16)
       const stats = auth.getStats()
-      const body = `
-        <div class="card">
-          <h1>Local Bridge Dashboard</h1>
-          <p class="muted">Vault-scoped MCP bridge for ChatGPT Web. This dashboard is local-only (not exposed over the tunnel).</p>
-          <div class="grid">
-            <div class="stat"><div class="label">Public MCP URL</div><div class="val">${escapeHtml(auth.mcpResourceUrl)}</div></div>
-            <div class="stat"><div class="label">Local Admin URL</div><div class="val">${escapeHtml(getLocalUrl())}</div></div>
-            <div class="stat"><div class="label">OAuth Clients</div><div class="val">${stats.clients}</div></div>
-            <div class="stat"><div class="label">Active Tokens</div><div class="val">${stats.activeAccessTokens} access / ${stats.activeRefreshTokens} refresh</div></div>
-            <div class="stat"><div class="label">Screenshot Inbox</div><div class="val">${items.length} item(s)</div></div>
-            <div class="stat"><div class="label">Vault Root</div><div class="val">${escapeHtml(vault.root)}</div></div>
-          </div>
-        </div>
-        <div class="card">
-          <h2>Quick Actions</h2>
-          <div class="actions">
-            <a class="btn btn-primary" href="/upload">Upload Screenshot to Inbox</a>
-            <a class="btn" href="/inbox">View Inbox (${items.length})</a>
-          </div>
-          <p class="muted" style="margin-top:14px;">To revoke all OAuth tokens from PowerShell while running, run: <code class="mono">npm run revoke</code> (or <code class="mono">npm run revoke -- --offline</code> when stopped).</p>
-        </div>`
-      return sendHtml(res, 200, pageShell('Dashboard', body))
+      const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's')
+      const fields = {
+        public: auth.mcpResourceUrl, local: getLocalUrl() + '/', root: vault.root,
+        counts: [count(stats.clients, 'client'), count(stats.activeAccessTokens, 'access token'),
+          count(stats.activeRefreshTokens, 'refresh token')].join(' \u00a0 · \u00a0 '),
+      }
+      const data = JSON.stringify(await activity.snapshot()).replaceAll('<', '\\u003c')
+      const html = dashboard.replace(/NONCE|DASHBOARD_DATA|{{(\w+)}}/g, (token, field) =>
+        field ? escapeHtml(fields[field]) : token === 'NONCE' ? nonce : data)
+      return sendHtml(res, 200, html, nonce)
     }
 
     // GET /upload
