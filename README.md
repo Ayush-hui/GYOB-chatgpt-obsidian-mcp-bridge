@@ -134,6 +134,10 @@ Paste your question or screenshot. Include the paper, year and question number i
 
 GYOB links Questions, Concepts, Basic Concepts, Formulas and Patterns as needed. Earlier skills go in Basic Concepts. A new pattern has no comparisons until another saved pattern fits. Practice never adds to exam frequency.
 
+For a screenshot, GYOB asks ChatGPT to keep the full setup, blanks and answer instructions even when you study just one part. ChatGPT can add missed lines to the private draft.
+
+If a lesson needs a correction, GYOB keeps the accepted fields private. ChatGPT can retry the same step without starting over.
+
 ChatGPT can ask before running a tool. GYOB adds no dashboard approval. It keeps the lesson blocks ChatGPT sends, including draft images, in its local data folder. It cannot read the rest of your chat. If the image is missing, paste it on the local **Screenshot Upload** page and tell ChatGPT which file to use.
 
 **If a lesson skips ahead**, add this to your ChatGPT Project instructions.

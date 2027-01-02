@@ -27,8 +27,11 @@ export async function attachmentBase64(file) {
 
 async function downloadImage(raw) {
   const url = new URL(raw)
-  // ChatGPT also issues signed Azure Blob links. Trust only the observed storage account.
-  const signedBlob = url.hostname === 'oaisdmntprindiasocentral.blob.core.windows.net' && url.searchParams.has('sig')
+  // ChatGPT also issues signed Azure Blob links. Trust only the observed storage accounts.
+  const signedBlob = [
+    'oaisdmntprindiasocentral.blob.core.windows.net',
+    'oaisdmntprcentralindia.blob.core.windows.net',
+  ].includes(url.hostname) && !!url.searchParams.get('sig')
   if (
     url.protocol !== 'https:' ||
     url.port ||
