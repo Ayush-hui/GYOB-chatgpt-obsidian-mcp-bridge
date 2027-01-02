@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="154" height="28" viewBox="0 0 154 28" role="img" aria-label="54 automated tests passing">
+<svg xmlns="http://www.w3.org/2000/svg" width="154" height="28" viewBox="0 0 154 28" role="img" aria-label="64 automated tests passing">
   <rect x="0.5" y="0.5" width="153" height="27" rx="13.5" fill="#141416" stroke="#2E2E32"/>
   <circle cx="15" cy="14" r="4" fill="#FFA43D"/>
-  <text x="26" y="18.3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#F3F3F3">54 tests passing</text>
+  <text x="26" y="18.3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#F3F3F3">64 tests passing</text>
 </svg>

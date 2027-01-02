@@ -12,7 +12,7 @@ Everything about GYOB is in one place: what it is, how to set it up, how to use 
 **Contents**
 
 1. [Overview](#overview)
-2. [Current status](#status)
+2. [Dashboard](#status)
 3. [What you need](#requirements)
 4. [Quick start](#quick-start)
 5. [Connect ChatGPT](#connect)
@@ -23,7 +23,7 @@ Everything about GYOB is in one place: what it is, how to set it up, how to use 
 10. [Workflows in depth](#workflows)
 11. [Fix a problem](#troubleshooting)
 12. [Project layout](#project)
-13. [Verification and PRD coverage](#verification)
+13. [Verification](#verification)
 
 ---
 
@@ -44,7 +44,7 @@ ChatGPT Web → HTTPS tunnel → Bridge on 127.0.0.1:8765 → your Obsidian vaul
 ```
 
 - ChatGPT Web is the client. It decides what to read and what to write.
-- The bridge is a small local Node.js server. It exposes 19 tools and enforces safety rules.
+- The bridge is a small local Node.js server. It exposes 21 tools and enforces safety rules.
 - The tunnel gives ChatGPT Web a secure HTTPS address. The bridge itself only listens on your PC.
 - Your vault stays the source of truth. Notes are plain Markdown.
 
@@ -58,72 +58,38 @@ ChatGPT Web → HTTPS tunnel → Bridge on 127.0.0.1:8765 → your Obsidian vaul
 | Dependencies | None. No npm packages are needed at runtime. |
 | ChatGPT side | ChatGPT Web custom MCP server, OAuth login |
 | Vault scope | One vault only |
-| Tools | 19 (8 read-only, 11 write) |
-| Automated tests | 54 passing |
+| Tools | 21 (9 read-only, 12 write) |
+| Automated tests | 64 passing |
 | Version | 1.0.0 |
 
 ---
 
 <a id="status"></a>
 
-## 02 · Current status
+## 02 · Dashboard
 
-**Status:** Working and tested locally. Automated suite passes. Live ChatGPT check was done on the previous release, not on this one.
+<a id="dashboard"></a>
 
-| Area | Status |
-|---|---|
-| Automated tests | **54 tests, 54 passed, 0 failed** on Windows, Node.js `v26.15.1` |
-| Live ChatGPT Web check | Verified on Dec 27, 2026 with the previous release (15 tools, per-write approval page) |
-| Current build live check | Not done yet. Current build adds grouped edits, 19 tools and inline images by default. |
-| Bridge right now | Stopped. All OAuth clients and tokens were revoked. |
-| Legacy `rust/` folder | Unused prototype. Not built, tested or connected. |
+Open the [local dashboard](http://127.0.0.1:8765/) on the bridge PC. Use the port printed at startup if yours is different.
 
-### Automated tests
+[![GYOB Overview with sample activity](../assets/dashboard.png)](../assets/dashboard.png)
 
-Run on Dec 30, 2026 with `npm test` (`node --test test/*.test.js`). The suite uses real files and real HTTP requests in temporary folders. It never touches your live vault.
+**Overview** · Pick the past 24 hours, 7, 30 or 90 days. The chart shows hourly or daily requests, total processing time in seconds or failures. Hover for a breakdown. Select a point to see the calls in that period.
 
-| Test file | Tests | What it covers |
-|---|---|---|
-| `test/auth.test.js` | 4 | OAuth server, client allowlist, PKCE, loopback sign-in redirect, token expiry, caps, concurrent state saves |
-| `test/bridge.test.js` | 4 | Core vault tools, version checks, search, move and link repair, merge archive, Windows path safety |
-| `test/links.test.js` | 3 | Link parsing, resolution, analysis, rewriting and code-block immunity |
-| `test/mcp-and-admin.test.js` | 10 | MCP protocol, 401 challenges, local admin checks, inbox, OAuth routes, rate limits, proxy blocking, GYOB instructions |
-| `test/multiprocess.test.js` | 1 | Two bridge instances writing safely in order |
-| `test/recovery.test.js` | 1 | Dead-process lock recovery, live-owner protection, orphan lock grace period |
-| `test/reviewer-regressions.test.js` | 10 | Security headers, redirect and tunnel URL checks, client IP, inbox files, complex links, code and math protection, tags, stale previews, rollback, merge isolation |
-| `test/scripts.test.js` | 6 | Doctor exit codes, offline and online revoke, URL change warnings, tunnel failure, settings precedence, setup and config recovery |
-| `test/setup-config.test.js` | 4 | Setup flags, saved vault and port, CLI overrides, corrupt settings recovery, revoke with saved settings |
-| `test/vault-hardening.test.js` | 11 | Merge paths, folder casing, Markdown link edge cases, atomic edits and rollback, search, `.MD` notes, LaTeX, Windows names, lock recovery, image checks |
-| **Total** | **54** | **54 passed, 0 failed, 0 skipped** |
+- **All tools, Reads, Writes, Skills** filter the page. A batch counts as one call. Skills count instructions returned by `study_context` or `save_study`. GYOB cannot see whether ChatGPT followed them.
+- **Usage** shows counts, failures, share and average duration. Select a name for its history or a failure count for its failed calls.
+- **History** and **Failed** show local time, tool, skill when known, result and duration. Use **Previous** and **Next** for ten calls at a time.
 
-### Live check (Dec 27, 2026, previous release)
+Reload for new calls. Recording starts with the dashboard update. An empty period means no matching calls were recorded. Check the storage warning if history is missing or incomplete.
 
-A real ChatGPT Web connector was used over a Cloudflare quick tunnel with real Obsidian desktop:
-
-- OAuth sign-in from ChatGPT Web to the local consent page worked.
-- `GYOB it` created a note after chat review and an approval step, and saved the user-edited text byte for byte.
-- A screenshot uploaded through the local upload page was added to a note and rendered in Obsidian.
-- Obsidian rendered the notes: 8 math elements plus one image in one note, 18 math elements in the other.
-- Requests with a missing or bad token got `401` on both local and public `/mcp`.
-- Revoking tokens made the saved token fail with `401 invalid_token`.
-- The bridge was stopped. No temp or backup files were left in the vault.
-
-The current build changed how writes work: local OAuth sign-in grants access, ChatGPT shows one plan in chat, and approved requests run right away without a per-write local approval page. That workflow is covered by the automated suite above, but has not yet been checked against a live ChatGPT connector.
-
-### Current runtime state
-
-- The bridge is **stopped**.
-- `auth-state.json` holds 0 clients, 0 codes, 0 access tokens, 0 refresh tokens.
-- The old ChatGPT connector points to a stopped quick-tunnel URL.
-- To use it again, run `npm start`, copy the new Public MCP URL, and reconnect in ChatGPT.
+**Connection** · Check the vault root, local address and OAuth counts. Use **Copy URL** for the public MCP address. The theme button switches between light and dark.
 
 ### Known limits
 
 - External Obsidian editors do not honor the bridge's `.obsidian-bridge-write-lock`.
 - Multi-PC, network-folder and external-editor concurrent writes are not tested.
-- Live fault injection (disk full, antivirus lock mid-write) was not run. Automated tests cover those paths.
+- Keep enough free disk space for writes and recovery files.
 - Quick-tunnel links change on every restart. Use a named Cloudflare tunnel with `--public-url` for one stable link.
-- The legacy `rust/` folder is unused and untested.
 - Ordinary edits do not create automatic backups. Keep your own backups.
 
 ---
@@ -135,7 +101,7 @@ The current build changed how writes work: local OAuth sign-in grants access, Ch
 1. **Obsidian** with one vault. Use a test vault first.
 2. **Node.js 22 or newer** (LTS). No `npm install` is needed.
 3. **Cloudflare Tunnel** (`cloudflared`) for a public HTTPS link.
-4. **ChatGPT Web** with access to custom MCP servers. Developer mode may be needed under **Settings → Apps → Advanced settings**.
+4. **ChatGPT Web** with access to custom MCP servers. Some workspaces require Developer mode.
 5. Optional: your own domain if you want the same public link after each restart.
 
 **Install Cloudflare Tunnel** in PowerShell:
@@ -180,7 +146,7 @@ npm start
 
 **Step 4: Start GYOB.** Copy the **Public MCP URL**, including `/mcp`. Keep PowerShell open and your PC awake.
 
-> **Already running?** Open your [dashboard](http://127.0.0.1:8765/), copy the **Public MCP URL** and connect ChatGPT. Start only one copy.
+> **Already running?** Open your [dashboard](http://127.0.0.1:8765/), choose **Connection → Copy URL** and connect ChatGPT. Start only one copy.
 
 **Step 5: Connect ChatGPT** — see [05 · Connect ChatGPT](#connect).
 
@@ -190,9 +156,7 @@ npm start
 
 ## 05 · Connect ChatGPT
 
-On the same PC, open **ChatGPT Web → Settings → Apps**. Turn on **Developer mode** under **Advanced settings** if needed.
-
-Choose **Create app** or **Add custom MCP server**.
+On the same PC, open **ChatGPT Web → Plugins → Add → Add custom MCP server**.
 
 | Field | Enter |
 |---|---|
@@ -200,7 +164,7 @@ Choose **Create app** or **Add custom MCP server**.
 | Server URL | Your **Public MCP URL** (ends with `/mcp`) |
 | Authentication | OAuth |
 
-Click **Connect**.
+Choose **Create as a plugin**, then **Continue to GYOB**.
 
 1. ChatGPT opens the bridge's `/authorize` page.
 2. The bridge checks the request and sends your browser to the local-only page `http://127.0.0.1:8765/oauth/authorize?request=...`.
@@ -219,7 +183,7 @@ Check that the names match Obsidian.
 
 **Quick tunnel vs stable link**
 
-- Quick tunnel (default): free, no domain. The URL changes every time you restart. Update or recreate the GYOB connector with the new link and sign in again.
+- Quick tunnel (default): free, no domain. The URL changes every time you restart. Create **GYOB New** with the new link. Sign in and test a read before deleting the old plugin and renaming the replacement **GYOB**.
 - Stable link: you need your own domain and a named Cloudflare tunnel. See [Keep the same link after a restart](#stable-link).
 
 ---
@@ -228,7 +192,23 @@ Check that the names match Obsidian.
 
 ## 06 · Use it
 
-### Try a study note
+### Study a question
+
+> GYOB, help me study Statistics. Quiz 1, 2025, question 4. Find the mean of 4, 6 and 8.
+
+Paste the question or screenshot. Include the shared setup and say which part you want to solve. GYOB checks your syllabus and starts with the question.
+
+| Stage | What **Done** does |
+|---|---|
+| Understand | Keeps the draft private and moves to solving. |
+| Solve | Saves the lesson and starts practice. |
+| Test myself | Adds the practice question, feedback and folded answer. |
+
+**Save only** saves and pauses. **Don’t save** stays on the current step. Say **Resume my study question** in the same chat. Keep the study ID if ChatGPT cannot identify the chat. For a correction, retry the same step with the same ticket.
+
+GYOB links Questions, Concepts, Basic Concepts, Formulas and Patterns as needed. Practice does not count toward exam frequency.
+
+### Create an ordinary note
 
 > GYOB it. Create Questions/Mean.md. Use the heading `## Question`. Find the mean of 4, 6 and 8. Show the steps and put the formula in a table.
 
@@ -236,11 +216,11 @@ Read the plan. Ask for changes or say **Go ahead**. Open the saved note in Obsid
 
 ### Keep the screenshot with the answer
 
-1. Open [Upload](http://127.0.0.1:8765/upload) on your PC.
-2. Paste or drop a PNG, JPEG, GIF or WebP image (up to 10 MB).
-3. Ask in chat:
+Paste the picture in ChatGPT. For a lesson, it stays in the private draft until you save. For an ordinary note, you can refer to an earlier picture in the same chat.
 
-> Put my uploaded screenshot right below the line `## Question` in Questions/Mean.md.
+> Put my earlier screenshot right below the line `## Question` in Questions/Mean.md.
+
+If ChatGPT cannot share the file, use the [screenshot inbox](#screenshot-inbox).
 
 Use the exact line once in the note. Leave out the location to add the image at the end.
 
@@ -259,7 +239,7 @@ Deleted notes and folders go to `.gyob-trash` inside the vault. See [Recover del
 ### Come back tomorrow
 
 - **Still running?** Use the same chat app. To check your public link, open another PowerShell window in the project folder and run `npm run check`.
-- **Stopped?** Run `npm start`. GYOB remembers your vault. A quick tunnel gives a new link each time. Update or recreate the **GYOB** connector with the new link and sign in again.
+- **Stopped?** Run `npm start`. GYOB remembers your vault. A quick tunnel gives a new link each time. Repeat [Connect ChatGPT](#connect) with the new link.
 
 <a id="stable-link"></a>
 
@@ -361,10 +341,10 @@ Default: `%LOCALAPPDATA%\obsidian-bridge\`
 | `config.json` | Settings saved by `setup`. |
 | `auth-state.json` | OAuth clients, codes and tokens. Only SHA-256 hashes are stored. |
 | `admin.token` | Local admin token for revoke and admin actions. |
+| `activity/` | Daily call history grouped by vault. |
+| `study-*.json` | Lesson state, private drafts and images by vault and client. |
 | `inbox/` | Screenshots waiting to be placed in notes. |
 | `trash/` | Merge archives. Kept outside the live vault. |
-
-If your tokens were issued for a different public URL (for example after a quick-tunnel restart), stop and run `npm run revoke -- --offline --clients`, then reconnect in ChatGPT.
 
 ### Commands
 
@@ -375,7 +355,7 @@ If your tokens were issued for a different public URL (for example after a quick
 | `npm run doctor` | Check Node, vault, port, tunnel, data folder and state. Exits nonzero on failure. |
 | `npm run check` | Check the running bridge's public MCP link and OAuth reachability. |
 | `npm run start:local` | Run on this PC only. ChatGPT Web cannot reach this mode. |
-| `npm test` | Run all 54 automated checks in temporary folders. |
+| `npm test` | Run all 64 automated checks in temporary folders. |
 | `npm run revoke` | End all bridge sessions while running. Add `-- --clients` to remove registered apps too. |
 | `npm run revoke -- --offline` | Revoke while stopped. Add `--clients` to clear registered apps. Same as `node scripts/revoke.js --offline`. |
 | `npm run setup -- --help` | See setup options. |
@@ -417,7 +397,7 @@ Run this in another PowerShell window while the bridge runs. It reads the OAuth 
 
 - Only one vault is reachable: the folder you chose in setup.
 - ChatGPT Web reaches the bridge through an HTTPS tunnel.
-- Every request needs OAuth. The local dashboard, upload page and consent page only work from your PC.
+- Public MCP calls require OAuth. The local dashboard, upload page and consent page only work from your PC.
 - A signed-in app can read, edit and delete notes. Review plans in chat.
 - You can revoke access at any time.
 
@@ -430,7 +410,7 @@ Run this in another PowerShell window while the bridge runs. It reads the OAuth 
 - Access tokens last 1 hour.
 - Refresh tokens last 30 days and rotate on use. Reusing an old refresh token revokes the whole family.
 - Authorization requests expire after 10 minutes. Expired local links return `410`; already-used requests return `409`.
-- The optional `resource` value is checked against `PUBLIC_URL` and bound to the token.
+- The OAuth resource can be the public origin or its `/mcp` URL. A different origin is rejected.
 - The `iss` value is echoed on success and error redirects (RFC 9207).
 - Discovery metadata is served at `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`.
 - Pending state lives in `auth-state.json` and stores only SHA-256 hashes of codes, tokens and the admin token.
@@ -453,7 +433,7 @@ These routes require a direct local request:
 
 - Dashboard `/`
 - Screenshot upload `/upload`
-- Inbox `/inbox`
+- Screenshot inbox `/inbox` (page or JSON)
 - OAuth consent `/oauth/authorize`
 - Revoke all `/admin/revoke-all`
 - Local inbox file and delete actions
@@ -502,7 +482,9 @@ Folder checks are case-insensitive on Windows.
 
 ### Logging
 
-The bridge does not log note contents, images, tokens or secrets. Logs hold route, status, timing and tool names.
+The bridge does not log note contents, images, tokens or secrets. Console logs show routes, outcomes, timing and tool names.
+
+Local activity files record completion time, tool, read/write classification, duration, delivered skill name and broad failure category. The dashboard shows up to 90 days. On dashboard access or the first call of a new day, GYOB removes older daily files. Lesson drafts are stored separately and can contain note text and screenshots.
 
 ### Revoking access
 
@@ -517,9 +499,9 @@ The bridge does not log note contents, images, tokens or secrets. Logs hold rout
 
 ## 09 · Tools reference
 
-ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forward slashes. All write tools return `verified` after reading the result back.
+ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forward slashes. Read-only means the tool leaves vault files unchanged. A study session can still update its private state.
 
-### Read-only tools (8)
+### Read-only tools (9)
 
 | Tool | What it does | Main arguments |
 |---|---|---|
@@ -530,14 +512,16 @@ ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forw
 | `search` | Search text, filename, path, frontmatter and tags with line numbers. | `query`, `folder`, `limit` (1–200, default 50) |
 | `links` | Analyze links: outgoing, backlinks, unresolved and ambiguous. | `path`, `folder` (optional) |
 | `preview` | Show a line diff, conflict check and link check for a create or update. Zero changes. | `path`, `content`, `expected_version` (optional) |
+| `study_context` | Start or resume a lesson and return the active step. | `subject`, `question`, `attachment`, `study_id`, `weeks`, `reload` |
 | `image_inbox` | List uploaded screenshots with their `inbox_id`. | none |
 
 **Search filters:** `tag:foo`, `meta:key=value`, `name:foo`, `path:foo`. Folder filters are case-insensitive.
 
-### Write tools (11)
+### Write tools (12)
 
 | Tool | What it does | Main arguments |
 |---|---|---|
+| `save_study` | Keep a draft, finish a stage or save early. | `study_id`, `ticket`, `action`, `instruction`, `attachment`, `screenshot.inbox_id` |
 | `batch` | Run 1–25 write tools in order. Stops at the first failure. | `operations` |
 | `delete` | Move a note or folder to hidden `.gyob-trash`. | `path`, `expected_version`, `recursive` |
 | `create` | Create a new note. Same-content retry is safe. Different existing content is rejected. | `path`, `content` |
@@ -547,7 +531,7 @@ ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forw
 | `mkdir` | Create a folder. | `path` |
 | `move` | Move or rename a note, attachment or folder and repair links. | `from`, `to` |
 | `link` | Append a wiki link `[[target#subpath\|alias]]` once. | `note`, `target`, `expected_version`, `subpath`, `alias` |
-| `image` | Embed an image in a note from the inbox or base64. Inline by default. | `note`, `expected_version`, `inbox_id`, `base64`, `storage`, `name`, `insert_after` |
+| `image` | Embed an image in a note from chat, the inbox or base64. Inline by default. | `attachment`, `note`, `expected_version`, `inbox_id`, `base64`, `storage`, `name`, `insert_after` |
 | `merge` | Merge a duplicate note into a target, rewrite inbound links and archive the source. | `source`, `target`, `expected_version_source`, `expected_version_target` |
 
 ### Versions
@@ -560,7 +544,7 @@ ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forw
 ### Batches
 
 - `batch` runs write tools one at a time, in order. Each step locks separately.
-- Maximum 25 operations.
+- Maximum 25 operations. Use study tools outside a batch. For a chat attachment, call `image` directly.
 - For consecutive edits to the same note, set `expected_version` to `"$previous"`.
 - After a `move`, use `"$move:<index>"` to get the verified version of a path affected by the move at that zero-based batch index.
 - A missing path, wrong index or intervening change stops the batch.
@@ -581,7 +565,7 @@ ChatGPT calls these tools through `/mcp`. All paths are vault-relative with forw
 
 - Accepted formats: PNG, JPEG, GIF, WebP. Maximum 10 MB per image.
 - Default storage is **inline**. The bytes live inside the Markdown file as a data URL. This also applies inside batches.
-- Inline references appear as compact `gyob-image:` lines in the note. Keep each reference and its Markdown image wrapper when editing.
+- GYOB returns compact `gyob-image:` references when reading notes with embedded images. Keep each reference and its Markdown image wrapper when editing.
 - `storage: "file"` writes a separate file beside the note and links it.
 - A filename alone never selects file mode. Use `storage: "file"`.
 - In file mode, if `name` is missing or blank, the bridge names the file `<note folder>/<note name>-screenshot[-N].<ext>`.
@@ -672,10 +656,12 @@ Merges keep the source note outside the live vault under `%LOCALAPPDATA%\obsidia
 
 ### Screenshot inbox
 
-1. Open `http://127.0.0.1:8765/upload` on your PC.
+Use this only when ChatGPT cannot send the original file.
+
+1. Open [Screenshot Upload](http://127.0.0.1:8765/upload) on your PC.
 2. Drag and drop, choose, or paste (`Ctrl+V`) a PNG, JPEG, GIF or WebP image up to 10 MB.
 3. Copy the shown `inbox_id`, or ask ChatGPT to call `image_inbox`.
-4. Ask GYOB to insert the image into a note.
+4. For a lesson, use `save_study` with `screenshot.inbox_id`. For an ordinary note, use `image` with `inbox_id`.
 
 The upload page requires its CSRF token, exact local origin and same-origin `Sec-Fetch-Site` when the browser sends it. Deleting an inbox item also requires those checks. The inbox item is removed only after a successful note write.
 
@@ -689,16 +675,17 @@ The upload page requires its CSRF token, exact local origin and same-origin `Sec
 |---|---|
 | PowerShell blocks npm scripts | Use `npm.cmd` in place of `npm`. |
 | Cannot find package.json | Open PowerShell in the extracted bridge folder. |
-| Port 8765 in use | Check the [dashboard](http://127.0.0.1:8765/) first. If it shows your vault, reuse it. |
+| Port 8765 in use | Open **Connection** on the [dashboard](http://127.0.0.1:8765/). If the vault matches, reuse it. |
 | Local dashboard will not open | Check the terminal for the actual port. If stopped, run `npm run doctor` and then `npm start`. |
 | Link missing or host unknown | Wait a minute and run `npm run check`. Compare the entire link with ChatGPT. Check Cloudflare and internet access if it still fails. |
 | Wrong vault or mode | Check `%LOCALAPPDATA%\obsidian-bridge\config.json`. Run `npm run setup`, or override with a flag or environment variable. |
-| Create app is missing | Check Developer mode, your plan and workspace permissions. |
+| Add custom MCP server is missing | Check Developer mode, your plan and workspace permissions. |
 | Login fails | Reconnect from ChatGPT on the bridge PC. Check the current URL and approve the new login. |
 | Note did not change | Inspect the failed step and read the current version before continuing. Keep completed edits. |
-| Bridge says persisted tokens belong to a different public URL | Stop and run `npm run revoke -- --offline --clients`, then reconnect in ChatGPT. |
+| Study tools missing | Open **Settings → Plugins → GYOB → Refresh tools** in ChatGPT. |
+| Tokens belong to a different public URL | Check **Connection → Copy URL** against your plugin. Reconnect if the address changed. |
 | Token suddenly returns `401 invalid_token` | The session was revoked or expired. Reconnect in ChatGPT. |
-| Quick-tunnel link stopped working after restart | Quick-tunnel links change on every restart. Send the new link to ChatGPT again, or switch to a named tunnel with `--public-url`. |
+| Quick-tunnel link stopped working after restart | Quick-tunnel links change on every restart. Recreate the plugin with the new link, or switch to a named tunnel with `--public-url`. |
 | Doctor fails on missing cloudflared | Install Cloudflare Tunnel, or set `CLOUDFLARED_BIN`, or use `--local` / `--public-url`. |
 | A note is too big for another image | Split the note or save the image as a separate file with `storage: "file"`. |
 | A moved note left old links | Check with `links`. Use `move` for notes and folders so links are repaired. |
@@ -716,8 +703,11 @@ The upload page requires its CSRF token, exact local origin and same-origin `Sec
 | Path | What it is |
 |---|---|
 | `src/` | Bridge source. ESM, Node.js 22+, zero runtime packages. |
-| `src/server.js` | HTTP server, MCP endpoint, 19 tools, OAuth routes, 401 challenges, rate limits. |
+| `src/server.js` | HTTP server, MCP endpoint, 21 tools, OAuth routes, 401 challenges, rate limits. |
 | `src/auth.js` | OAuth 2.1 server: discovery, client registration, PKCE, tokens, state. |
+| `src/dashboard.html`, `src/activity.js` | Local dashboard and per-vault call history. |
+| `src/study/`, `skills/` | Study sessions, lesson instructions and note templates. |
+| `src/attachment.js` | Chat attachment handling. |
 | `src/admin.js` | Local dashboard, screenshot upload, inbox pages, local OAuth consent page. |
 | `src/vault.js` | Vault engine: safe paths, reads, search, writes, versions, locks, move, merge, delete, images. |
 | `src/links.js` | Obsidian link parser, analyzer and rewriter. |
@@ -729,12 +719,11 @@ The upload page requires its CSRF token, exact local origin and same-origin `Sec
 | `scripts/doctor.js` | Setup and state checks with exit codes. |
 | `scripts/check.js` | Checks the running bridge's public link and OAuth discovery. |
 | `scripts/revoke.js` | Online and offline token revocation. |
-| `test/` | 10 test files, 54 automated tests. |
+| `test/` | Automated tests with isolated vaults. |
 | `Docs/DOCUMENTATION.md` | This file. |
-| `Docs/PRD.md` | Product Requirements Document with current status. |
-| `Docs/Architecture.excalidraw` | Architecture drawing (Excalidraw). |
+| `Docs/PRD.md` | Product requirements. |
 | `rust/` | Unused legacy prototype. Not built, tested or connected to the Node bridge. |
-| `assets/` | Logo and badges for the root README. |
+| `assets/` | Dashboard screenshot, logo and badges for the root README. |
 
 There are no npm runtime dependencies. Node.js 22 or newer is the only runtime requirement.
 
@@ -742,62 +731,12 @@ There are no npm runtime dependencies. Node.js 22 or newer is the only runtime r
 
 <a id="verification"></a>
 
-## 13 · Verification and PRD coverage
+## 13 · Verification
 
-### What is verified now
+Run `npm test` for the vault, study, image, OAuth, dashboard activity and startup checks. The suite uses temporary folders.
 
-- **Automated suite:** `npm test` on Windows, Node.js `v26.15.1`, Dec 30, 2026: **54 tests, 54 passed, 0 failed**, exit code `0`.
-- All tests run against temporary vaults and temporary data folders, never your live vault.
-- Tests cover real file operations and real loopback HTTP requests.
-- Syntax check: `node --check` on all source files is clean.
-- `Docs/PRD.md` now carries the current status and matches this document.
-
-### What was verified live (Dec 27, 2026, previous release)
-
-- Real ChatGPT Web custom MCP connector over a `trycloudflare.com` quick tunnel.
-- OAuth 2.1 sign-in from ChatGPT Web to the local consent page.
-- `GYOB it` note creation with chat review, user-edited text and byte-exact save.
-- Screenshot upload, placement in a note and Obsidian rendering.
-- Obsidian desktop rendering of LaTeX (8 math elements and an image in one note, 18 math elements in the other).
-- `401` for missing or bad tokens on local and public `/mcp`.
-- Token revocation, confirmed by `401 invalid_token`.
-- Bridge process stopped cleanly. Vault left with no temp or backup files.
-
-### What is not verified live yet
-
-- The current build's grouped-edit workflow with a real ChatGPT Web connector.
-- Current inline image storage in a live ChatGPT conversation (covered by automated tests).
-- Live fault injection such as a full disk or antivirus lock (covered by automated tests).
-
-### PRD coverage
-
-All ten PRD capability groups are implemented. Automated tests pass for each. The live check covered the previous release.
-
-| PRD capability | Main tools | Automated | Live check |
-|---|---|---|---|
-| 1. Read notes and folders | `inventory`, `list`, `read`, `read_many` | Pass | Verified (previous release) |
-| 2. Create notes | `create`, `mkdir` | Pass | Verified (previous release) |
-| 3. Edit notes | `update`, `patch`, `append`, `preview` | Pass | Verified (previous release) |
-| 4. Search formulas and patterns | `search` | Pass | Verified (previous release) |
-| 5. Links | `link`, `links` | Pass | Verified (previous release) |
-| 6. Screenshots and math | `image`, `image_inbox`, `/upload` | Pass | Verified (previous release, file mode) |
-| 7. Move and organize | `move`, `mkdir` | Pass | Verified (previous release) |
-| 8. Formula usage and question patterns | `patch`, `append`, `link`, `merge` | Pass | Verified (previous release) |
-| 9. Cross-conversation vault | Shared vault, locks, version checks | Pass | Verified (previous release) |
-| 10. Isolation and safety | OAuth, local-only admin, path checks, limits | Pass | Verified (previous release) |
-
-The 22 PRD acceptance tests are covered by the automated suite. The full list is in [PRD.md](PRD.md).
-
-### Remaining external limits
-
-1. External Obsidian editors do not honor `.obsidian-bridge-write-lock`.
-2. Multi-PC and network folders are untested.
-3. Live fault injection was not run.
-4. Quick-tunnel URLs change on restart. Reconnect ChatGPT with the new link.
-5. The legacy `rust/` folder is unused and untested.
-6. The bridge is stopped. Start it with `npm start` when you want to reconnect.
-7. The current build has not yet been checked live with a real ChatGPT connector.
+To check a live connection, ask GYOB to list the vault root. Reload **Overview → History** and look for the call. Confirm the folder names in Obsidian. No edit is needed.
 
 ---
 
-[Root README](../README.md) · [PRD](PRD.md) · [Architecture drawing](Architecture.excalidraw)
+[Root README](../README.md) · [PRD](PRD.md)
