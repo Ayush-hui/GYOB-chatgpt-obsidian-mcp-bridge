@@ -1,3 +1,4 @@
+import { createActivity, failureReason } from './activity.js'
 import { attachmentSchema, attachmentBase64 } from './attachment.js'
 import fs from 'node:fs/promises'
 import http from 'node:http'
@@ -515,7 +516,8 @@ function buildMcpMissingTokenChallenge(auth) {
 }
 
 export function createRequestHandler({ vault, auth, inbox, getLocalUrl = () => 'http://127.0.0.1:8765', logger = () => {}, rateLimit = {} }) {
-  const handleAdmin = createAdminHandler({ vault, auth, inbox, getLocalUrl })
+  const activity = createActivity(vault, TOOLS)
+  const handleAdmin = createAdminHandler({ vault, auth, inbox, getLocalUrl, activity })
   // Simple per-IP rate limits for the public DCR/authorize endpoints.
   // Direct loopback requests (local admin/tests) are never rate limited.
   const rateWindowMs = rateLimit.windowMs ?? 60_000
@@ -749,6 +751,7 @@ export function createRequestHandler({ vault, auth, inbox, getLocalUrl = () => '
           return rpcError(-32602, `Unknown tool: ${name}`)
         }
         if (!args || typeof args !== 'object' || Array.isArray(args)) {
+          await activity.record(name, startMs, null, 'Invalid arguments')
           return rpcError(-32602, 'Tool arguments must be an object')
         }
 
@@ -757,12 +760,14 @@ export function createRequestHandler({ vault, auth, inbox, getLocalUrl = () => '
           const result = studyTools.some(t => t.name === name)
             ? await study(name, args, { vault, inbox, client: authResult.clientId || authResult.type, conversation: msg.params._meta?.['openai/session'] })
             : name === 'batch' ? await batch(args.operations, run) : await run(name, args)
+          await activity.record(name, startMs, result)
           logger({ route: '/mcp', rpc: 'tools/call', tool: name, ok: result.verified !== false, ms: Date.now() - startMs })
           return respond({
             content: [{ type: 'text', text: JSON.stringify(formatToolResult(result)) }],
             isError: result.verified === false,
           })
         } catch (err) {
+          await activity.record(name, startMs, null, failureReason(err))
           logger({ route: '/mcp', rpc: 'tools/call', tool: name, ok: false, ms: Date.now() - startMs })
           return respond({
             content: [{ type: 'text', text: err.message }],

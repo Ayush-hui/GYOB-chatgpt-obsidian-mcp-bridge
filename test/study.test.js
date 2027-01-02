@@ -108,11 +108,15 @@ async function fixture(t) {
     if (result.isError) throw new Error(result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
-  return { call, restart, vault: await restart() }
+  async function deliveries() {
+    const html = await (await fetch(server.bridge.getLocalUrl())).text()
+    return JSON.parse(html.match(/const snapshot = (.*)/)[1]).events.filter(e => e.skill)
+  }
+  return { call, restart, vault: await restart(), deliveries }
 }
 
 test('study over authenticated MCP: isolated chats, restart, retry, personal edits, moved screenshot and completion', async (t) => {
-  const { call, restart, vault } = await fixture(t)
+  const { call, restart, vault, deliveries } = await fixture(t)
   const s = await call(startArgs)
   assert.match(s.skill, /Understand/)
   assert.equal(s.syllabus[0].id, 'W3.01')
@@ -125,6 +129,10 @@ test('study over authenticated MCP: isolated chats, restart, retry, personal edi
   const solve = await call(args)
   assert.equal(solve.stage, 2)
   assert.match(solve.skill, /Solve/)
+  const observed = await deliveries()
+  assert.equal(observed[0].skill, 'gyob-concepts')
+  assert.equal(observed.at(-1).tool, 'save_study')
+  assert.equal(observed.at(-1).skill, 'gyob-solution')
   assert.deepEqual(solve.written, [])
   assert.equal(solve.path, undefined)
   await restart()
